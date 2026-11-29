@@ -1,4 +1,4 @@
-<!-- docs-pair: roadmap; revision: 16 -->
+<!-- docs-pair: roadmap; revision: 17 -->
 
 [English](roadmap.md) | [Español](../es/roadmap.md) | [Index](README.md)
 
@@ -37,7 +37,8 @@ reader's package with a passphrase. On a replacement computer, `recover` uses
 that package to locate the saved version through the catalog and verify its
 contents. If the final save was uncertain, `verify-save` can confirm the
 existing destination byte for byte after restart. A differing file remains intact.
-The automated virtual LAN trials exercise recovery after restart and refusal after revocation.
+The automated virtual LAN trials cover recovery after restart, retrying
+`verify-save` after a provider disconnects during transfer, and refusal after revocation.
 A trial on separate physical computers is pending.
 [Trial procedure and acceptance record](readiness.md)
 

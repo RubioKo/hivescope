@@ -129,6 +129,47 @@ compare_restored() {
   as_identity "$uid" "$uid" "$profile" cat -- "$filename" | cmp -- "$reference" -
 }
 
+interrupt_save_verification() {
+  local root=$1 provider_uid=$2 replacement_uid=$3
+  local provider="$root/provider" replacement="$root/replacement" observer="$root/observer"
+  local provider_log="$observer/disconnect-provider.log" reader_log="$observer/disconnect-reader.log"
+  as_identity "$provider_uid" "$provider_uid" "$provider" mkfifo -m 0600 disconnect.control
+  start_provider disconnecting-provider "$provider_uid" "$provider" "$provider_log"
+
+  # Save on the replacement, but stop before reporting success or clearing its intent.
+  local stopped=0
+  role unconfirmed-save "$replacement_uid" "$replacement_uid" "$replacement" <"$observer/passphrase" || stopped=$?
+  if [[ "$stopped" != 75 ]]; then
+    echo "The replacement did not stop at the publication checkpoint." >&2
+    return 1
+  fi
+  compare_restored "$replacement_uid" "$replacement" "$observer/reference.bin" unconfirmed.bin
+  as_identity "$replacement_uid" "$replacement_uid" "$replacement" python3 -I \
+    "$work/test-recovery-terminal.py" "$work/hivescope" verify-disconnected \
+    <"$observer/passphrase" >"$reader_log" 2>&1 &
+  replacement_pid=$!
+
+  # The provider holds the unfinished object. Wait for the real reader to
+  # accept its size and open private staging before allowing the socket to close.
+  wait_for_line "$provider_pid" 'Verify-save object transfer held.' "$provider_log"
+  if ! as_identity "$replacement_uid" "$replacement_uid" "$replacement" timeout 8 sh -c '
+    until test -f .hivescope-restore-*/compare-*; do sleep 0.05; done'; then
+    echo "The reader did not open its comparison file during the held object transfer." >&2
+    cat "$reader_log" >&2
+    return 1
+  fi
+  echo 'Verify-save reader opened its comparison file during the partial object transfer.'
+  as_identity "$provider_uid" "$provider_uid" "$provider" timeout 5 sh -c 'echo disconnect >disconnect.control'
+  if ! wait "$replacement_pid"; then
+    cat "$reader_log" >&2
+    return 1
+  fi
+  replacement_pid=
+  finish_provider "$provider_log"
+  as_identity "$provider_uid" "$provider_uid" "$provider" unlink disconnect.control
+  compare_restored "$replacement_uid" "$replacement" "$observer/reference.bin" unconfirmed.bin
+}
+
 compare_trial_recovery() {
   local uid=$1 replacement=$2 observer=$3 bytes=$4
   # The observer receives a fresh copy of the actual destination each time;
@@ -238,6 +279,7 @@ run_case() {
   fi
   if [[ "$name" == cli ]]; then
     local log="$observer/serve.log" session="$root/keyring-session"
+    interrupt_save_verification "$root" "$provider_uid" "$replacement_uid"
     sudo -n install -d -m 0700 -o "$provider_uid" -g "$provider_uid" "$session"
     as_identity "$provider_uid" "$provider_uid" "$session" mkdir -m 0700 runtime
     mkfifo -m 0600 "$observer/serve.input"
@@ -249,19 +291,17 @@ run_case() {
     provider_pid=$!
     {
       wait_for_line "$provider_pid" 'Serve CLI ready.' "$log"
+      # Same store, identity and LAN address. Retry the original command
+      # before any other recovery or local edit on the replacement.
+      as_identity "$replacement_uid" "$replacement_uid" "$replacement" python3 -I \
+        "$work/test-recovery-terminal.py" "$work/hivescope" verify-reconnected <"$observer/passphrase" 3>&-
+      compare_restored "$replacement_uid" "$replacement" "$observer/reference.bin" unconfirmed.bin 3>&-
+      printf 'Verify-save disconnect trial passed: partial object read left the save unconfirmed, destination and intent intact; the same command confirmed %d bytes after reconnection.\n' "$bytes"
+
       as_identity "$replacement_uid" "$replacement_uid" "$replacement" python3 -I \
         "$work/test-recovery-terminal.py" "$work/hivescope" <"$observer/passphrase" 3>&-
       compare_restored "$replacement_uid" "$replacement" "$observer/reference.bin" 'selected file.bin' 3>&-
 
-      # Publish on the replacement, but stop the process before it can
-      # acknowledge success and discard its opaque per-attempt intent.
-      local stopped=0
-      role unconfirmed-save "$replacement_uid" "$replacement_uid" "$replacement" <"$observer/passphrase" 3>&- || stopped=$?
-      if [[ "$stopped" != 75 ]]; then
-        echo "The replacement did not stop at the publication checkpoint." >&2
-        return 1
-      fi
-      compare_restored "$replacement_uid" "$replacement" "$observer/reference.bin" unconfirmed.bin 3>&-
       as_identity "$replacement_uid" "$replacement_uid" "$replacement" python3 -I \
         "$work/test-recovery-terminal.py" "$work/hivescope" verify-save <"$observer/passphrase" 3>&-
       compare_restored "$replacement_uid" "$replacement" "$observer/reference.bin" unconfirmed.bin 3>&-

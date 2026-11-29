@@ -1,4 +1,4 @@
-<!-- docs-pair: roadmap; revision: 16 -->
+<!-- docs-pair: roadmap; revision: 17 -->
 
 [English](../en/roadmap.md) | [Español](roadmap.md) | [Índice](README.md)
 
@@ -41,7 +41,9 @@ equipo de reemplazo, `recover` usa ese paquete para localizar mediante el
 catálogo la versión guardada y verificar su contenido. Si el guardado quedó
 incierto, `verify-save` permite comprobar el destino byte por byte tras
 reiniciar. Si el archivo difiere, queda intacto. Los ensayos automatizados en
-una LAN virtual comprueban la recuperación tras un reinicio y la denegación tras la revocación.
+una LAN virtual comprueban la recuperación tras un reinicio, el reintento de
+`verify-save` cuando el proveedor se desconecta durante la transferencia y la
+denegación tras la revocación.
 Queda pendiente el ensayo con computadoras físicas distintas.
 [Procedimiento y criterios de aceptación](readiness.md)
 
