@@ -24,10 +24,13 @@ import (
 const usage = "Usage: hivescope recover --package FILE --destination NEW_FILE\n" +
 	"Choose a new file in a private local directory. Enter the package passphrase at the terminal prompt."
 
+const verifySaveUsage = "Usage: hivescope verify-save --package FILE --destination ORIGINAL_FILE --state ATTEMPT_DIRECTORY\n" +
+	"Check an uncertain save using the original package, destination and private .hivescope-restore-* directory."
+
 const allUsage = initOwnerUsage + "\n\n" + initUsage + "\n\n" + confirmOwnerUsage + "\n\n" +
 	grantReadUsage + "\n\n" + exportGrantUsage + "\n\n" + backupUsage + "\n\n" + exportRecoveryUsage + "\n\n" +
 	exportAuthorityUsage + "\n\n" + restoreAuthorityUsage + "\n\n" + revokeAccessUsage + "\n\n" + serveUsage + "\n\n" + usage +
-	"\n\n" + trialUsage + "\n\n" + trialCompareUsage
+	"\n\n" + verifySaveUsage + "\n\n" + trialUsage + "\n\n" + trialCompareUsage
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -40,7 +43,7 @@ func run(args []string, out, diagnostics io.Writer) int {
 	}
 	if len(args) > 0 {
 		switch args[0] {
-		case "recover", "trial-recovery":
+		case "recover", "trial-recovery", "verify-save":
 			return runRecovery(args[0], args[1:], out, diagnostics)
 		case "trial-compare":
 			return runTrialCompare(args[1:], out, diagnostics)
@@ -65,35 +68,55 @@ func run(args []string, out, diagnostics io.Writer) int {
 }
 
 func runRecovery(command string, args []string, out, diagnostics io.Writer) int {
-	help := usage
-	trial := command == "trial-recovery"
-	if trial {
-		help = trialUsage
-	}
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	pkg := flags.String("package", "", "encrypted HSRP export")
-	dest := flags.String("destination", "", "new local file")
+	dest := flags.String("destination", "", "selected local file")
+	help := usage
+	var state string
+	switch command {
+	case "trial-recovery":
+		help = trialUsage
+	case "verify-save":
+		help = verifySaveUsage
+		flags.StringVar(&state, "state", "", "existing private restore attempt directory")
+	}
 	err := flags.Parse(args)
 	if errors.Is(err, flag.ErrHelp) {
 		fmt.Fprintln(out, help)
 		return 0
 	}
-	if err != nil || *pkg == "" || *dest == "" || flags.NArg() != 0 {
+	if err != nil || *pkg == "" || *dest == "" || flags.NArg() != 0 || (command == "verify-save" && state == "") {
 		fmt.Fprintln(diagnostics, help)
 		return 2
 	}
-	if err := recoverPackage(*pkg, *dest, trial, out, diagnostics); err != nil {
+	err = withRecoverySession(*pkg, func(ctx context.Context, pkg *storageformat.RecoveryPackage, device crypto.PrivKey) error {
+		if command == "verify-save" {
+			return verifySaveResult(lan.VerifySavedFile(ctx, pkg, device, *dest, state))
+		}
+		saved, err := restore(ctx, pkg, device, *dest, diagnostics)
+		if err != nil || command != "trial-recovery" {
+			return err
+		}
+		return checkTrialRevocation(ctx, pkg, device, saved, os.Stdin, out)
+	})
+	if err != nil {
 		fmt.Fprintln(diagnostics, err)
 		return 1
 	}
-	if !trial {
+	switch command {
+	case "recover":
 		fmt.Fprintln(out, "File recovered.")
+	case "verify-save":
+		if _, err := fmt.Fprintln(out, "Save confirmed."); err != nil {
+			fmt.Fprintln(diagnostics, "Could not report the confirmation. Run verify-save again with the same files.")
+			return 1
+		}
 	}
 	return 0
 }
 
-func recoverPackage(packagePath, destination string, trial bool, out, diagnostics io.Writer) error {
+func withRecoverySession(packagePath string, use func(context.Context, *storageformat.RecoveryPackage, crypto.PrivKey) error) error {
 	if runtime.GOOS != "windows" && runtime.GOOS != "linux" {
 		return errors.New("this recovery command requires Linux or Windows")
 	}
@@ -117,11 +140,7 @@ func recoverPackage(packagePath, destination string, trial bool, out, diagnostic
 		if err != nil {
 			return errors.New("could not create a local recovery identity")
 		}
-		saved, err := restore(ctx, pkg, device, destination, diagnostics)
-		if err != nil || !trial {
-			return err
-		}
-		return checkTrialRevocation(ctx, pkg, device, saved, os.Stdin, out)
+		return use(ctx, pkg, device)
 	})
 	if err != nil && !unlocked {
 		return errors.New("could not unlock the recovery package; check the file and passphrase")
@@ -144,11 +163,29 @@ func restore(ctx context.Context, pkg *storageformat.RecoveryPackage, device cry
 
 func finishRestore(state string, err error, diagnostics io.Writer) error {
 	if errors.Is(err, storageformat.ErrPublicationUncertain) {
-		return fmt.Errorf("could not confirm the final save; keep the destination, package and %s directory for verification", filepath.Base(state))
+		return fmt.Errorf("could not confirm the final save. Keep the package, destination and adjacent %s directory, then run hivescope verify-save", filepath.Base(state))
 	}
 	if cleanupErr := storageformat.DiscardRestoreState(state); cleanupErr != nil {
 		fmt.Fprintf(diagnostics, "Could not remove the %s directory used for this attempt.\n", filepath.Base(state))
 	}
+	if errors.Is(err, fs.ErrExist) {
+		return errors.New("destination already exists; choose a new filename")
+	}
+	return recoveryError(err, "recovery failed during transfer, verification or local save; check the provider and destination")
+}
+
+func verifySaveResult(err error) error {
+	if errors.Is(err, storageformat.ErrDestinationDiffers) {
+		return errors.New("destination differs from the verified version. The file was preserved. Choose a new destination for recovery")
+	}
+	if err != nil {
+		cause := recoveryError(err, "check the original package, destination, restore attempt directory and provider")
+		return fmt.Errorf("save remains unconfirmed (%w)", cause)
+	}
+	return nil
+}
+
+func recoveryError(err error, fallback string) error {
 	var networkErr *net.OpError
 	switch {
 	case err == nil:
@@ -161,9 +198,7 @@ func finishRestore(state string, err error, diagnostics io.Writer) error {
 		return errors.New("recovery interrupted")
 	case errors.As(err, &networkErr), errors.Is(err, context.DeadlineExceeded):
 		return errors.New("could not complete the transfer; check the provider and LAN connection")
-	case errors.Is(err, fs.ErrExist):
-		return errors.New("destination already exists; choose a new filename")
 	default:
-		return errors.New("recovery failed during transfer, verification or local save; check the provider and destination")
+		return errors.New(fallback)
 	}
 }

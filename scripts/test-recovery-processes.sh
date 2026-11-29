@@ -253,6 +253,20 @@ run_case() {
         "$work/test-recovery-terminal.py" "$work/hivescope" <"$observer/passphrase" 3>&-
       compare_restored "$replacement_uid" "$replacement" "$observer/reference.bin" 'selected file.bin' 3>&-
 
+      # Publish on the replacement, but stop the process before it can
+      # acknowledge success and discard its opaque per-attempt intent.
+      local stopped=0
+      role unconfirmed-save "$replacement_uid" "$replacement_uid" "$replacement" <"$observer/passphrase" 3>&- || stopped=$?
+      if [[ "$stopped" != 75 ]]; then
+        echo "The replacement did not stop at the publication checkpoint." >&2
+        return 1
+      fi
+      compare_restored "$replacement_uid" "$replacement" "$observer/reference.bin" unconfirmed.bin 3>&-
+      as_identity "$replacement_uid" "$replacement_uid" "$replacement" python3 -I \
+        "$work/test-recovery-terminal.py" "$work/hivescope" verify-save <"$observer/passphrase" 3>&-
+      compare_restored "$replacement_uid" "$replacement" "$observer/reference.bin" unconfirmed.bin 3>&-
+      printf 'Verify-save CLI passed on the virtual LAN: last-byte difference preserved; %d matching bytes confirmed after restart.\n' "$bytes"
+
       # Keep the physical-trial command alive with its verified object locator.
       # Only the observer can compare the reference and advance both processes.
       local trial_log="$observer/trial-recovery.log"

@@ -1,4 +1,4 @@
-<!-- docs-pair: roadmap; revision: 15 -->
+<!-- docs-pair: roadmap; revision: 16 -->
 
 [English](roadmap.md) | [Español](../es/roadmap.md) | [Index](README.md)
 
@@ -35,8 +35,10 @@ profile and can resend its saved signed record if confirmation is lost.
 from the provider that opted in to uploads. `export-recovery` protects the
 reader's package with a passphrase. On a replacement computer, `recover` uses
 that package to locate the saved version through the catalog and verify its
-contents. The automated virtual LAN trials exercise recovery after a restart
-and refusal after revocation. A trial on separate physical computers is pending.
+contents. If the final save was uncertain, `verify-save` can confirm the
+existing destination byte for byte after restart. A differing file remains intact.
+The automated virtual LAN trials exercise recovery after restart and refusal after revocation.
+A trial on separate physical computers is pending.
 [Trial procedure and acceptance record](readiness.md)
 
 After confirmation, `export-authority` and `restore-authority` let the owner

@@ -12,6 +12,48 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+func TestCLIReopenRequiresPrivateSiblingAttempt(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Chmod(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	dir, err := openPublishDir(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	state, err := PrepareNewRestore(filepath.Join(root, "result"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if opened, err := openRestoreAttempt(state, dir); err != nil {
+		t.Fatal(err)
+	} else if err := opened.close(); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(root, attemptPrefix+"alias")
+	if err := os.Symlink(state, alias); err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(t.TempDir(), filepath.Base(state))
+	if err := os.Mkdir(other, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{root, alias, other} {
+		if opened, err := openRestoreAttempt(path, dir); err == nil {
+			opened.close()
+			t.Fatalf("unexpected attempt accepted: %s", path)
+		}
+	}
+	if err := os.Chmod(state, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if opened, err := openRestoreAttempt(state, dir); err == nil {
+		opened.close()
+		t.Fatal("accepted shared state for staging the verified plaintext")
+	}
+}
+
 func TestComparedFileRejectsSpecialEntries(t *testing.T) {
 	parent := t.TempDir()
 	dir, err := openPublishDir(parent)

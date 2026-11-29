@@ -79,6 +79,23 @@ func RecoverSnapshotTo(ctx context.Context, pkg *storageformat.RecoveryPackage, 
 	return saved, nil
 }
 
+// VerifySavedFile reopens an existing restore intent using the pinned provider
+// and the current read grant. Only a fully verified object can establish a
+// match or ErrDestinationDiffers. Other failures leave the outcome uncertain.
+func VerifySavedFile(ctx context.Context, pkg *storageformat.RecoveryPackage, device crypto.PrivKey,
+	destination, stateDir string) error {
+	if destination == "" || stateDir == "" {
+		return fmt.Errorf("%w: verification requires the original destination and restore state directory", storageformat.ErrPublicationUncertain)
+	}
+	err := withRecoveryObject(ctx, pkg, device, func(snapshot *storageformat.Snapshot, sealed io.Reader) error {
+		return snapshot.ReopenRestoreAttempt(sealed, destination, stateDir)
+	})
+	if err != nil && !errors.Is(err, storageformat.ErrDestinationDiffers) && !errors.Is(err, storageformat.ErrPublicationUncertain) {
+		return fmt.Errorf("%w: %w", storageformat.ErrPublicationUncertain, err)
+	}
+	return err
+}
+
 func withRecoveryObject(ctx context.Context, pkg *storageformat.RecoveryPackage, device crypto.PrivKey,
 	receive func(*storageformat.Snapshot, io.Reader) error) error {
 	snapshot, err := ReadCatalog(ctx, pkg, device)

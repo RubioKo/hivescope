@@ -29,6 +29,36 @@ func TestRecoverAcceptsPassphraseOnlyAtPrompt(t *testing.T) {
 	}
 }
 
+func TestVerifySaveRequiresExplicitAttemptAndHiddenPassphrase(t *testing.T) {
+	for _, args := range [][]string{
+		{"verify-save", "--package", "bundle", "--destination", "existing"},
+		{"verify-save", "--package", "bundle", "--state", "attempt"},
+		{"verify-save", "--destination", "existing", "--state", "attempt"},
+		{"verify-save", "--package", "bundle", "--destination", "existing", "--state", "attempt", "--password=test-secret"},
+	} {
+		var out, diagnostics bytes.Buffer
+		if code := run(args, &out, &diagnostics); code != 2 || out.Len() != 0 || diagnostics.String() != verifySaveUsage+"\n" {
+			t.Fatalf("expected only verify-save usage, got exit %d, %q, %q", code, &out, &diagnostics)
+		}
+	}
+}
+
+func TestVerifySaveDistinguishesConflictFromUnavailableEvidence(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{storageformat.ErrDestinationDiffers, "destination differs from the verified version"},
+		{storageformat.ErrPublicationUncertain, "save remains unconfirmed"},
+		{errors.Join(storageformat.ErrPublicationUncertain, lan.ErrReadDenied), "the provider denied the read"},
+		{lan.ErrProviderIdentity, "the provider identity differs"},
+	} {
+		if err := verifySaveResult(tc.err); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("result for %v: %v", tc.err, err)
+		}
+	}
+}
+
 func TestRestoreStateAfterSave(t *testing.T) {
 	for _, tc := range []struct {
 		name string

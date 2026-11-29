@@ -1,4 +1,4 @@
-<!-- docs-pair: readiness; revision: 33 -->
+<!-- docs-pair: readiness; revision: 34 -->
 
 [English](../en/readiness.md) | [Español](readiness.md) | [Índice](README.md)
 
@@ -380,8 +380,8 @@ la descarga.
 
 Si HiveScope indica que el guardado es incierto, conserva el paquete, el archivo
 de destino y el directorio privado `.hivescope-restore-*` indicado en el
-mensaje. Es posible que el archivo completo ya esté en el destino. La API
-interna permite volver a compararlo con la misma versión verificada.
+mensaje. Es posible que el archivo completo ya esté en el destino. Usa
+`hivescope verify-save` para compararlo con la misma versión.
 [Comprobación de un guardado incierto](#comprobar-un-guardado-incierto-tras-reiniciar)
 
 ## Alcance y contratos
@@ -770,23 +770,51 @@ Windows con NTFS completó esa sincronización. [Sincronización de directorios 
 
 ### Comprobar un guardado incierto tras reiniciar
 
-Si la sincronización del directorio falla después del cambio de nombre, la API
-devuelve `ErrPublicationUncertain`. El archivo nuevo puede estar ya visible y
-completo. Para poder comprobarlo más adelante, llama a `SaveRecoverableObject`
-con un directorio de estado privado dedicado a esa recuperación. Conserva ese
-directorio y el acceso al paquete de recuperación original y al destino elegido.
-Un guardado anterior sin registro carece del vínculo necesario para comprobarlo.
+Al volver a abrir HiveScope, usa el paquete de recuperación original y la misma
+ruta de destino que elegiste con `recover`. En `--state`, indica el directorio
+exacto de ese intento, que está junto al archivo. Sustituye `EXAMPLE` por el
+sufijo que figura en el mensaje de recuperación. Si el proceso terminó antes
+de mostrar el nombre, busca `.hivescope-restore-*` junto al destino. Solo un
+registro de esa ruta y esa versión firmada puede confirmar el guardado.
+El proveedor debe estar accesible. Introduce la contraseña del paquete
+cuando la terminal la solicite. Los caracteres permanecen ocultos.
+
+```sh
+./hivescope verify-save --package "snapshot.hsrp" --destination "restored/lecture.wav" \
+  --state "restored/.hivescope-restore-EXAMPLE"
+```
+
+Para el ejemplo de Windows anterior, usa las rutas originales en PowerShell.
+
+```powershell
+.\hivescope.exe verify-save --package "snapshot.hsrp" --destination "$env:USERPROFILE\HiveScope-Restored\lecture.wav" --state "$env:USERPROFILE\HiveScope-Restored\.hivescope-restore-EXAMPLE"
+```
+
+El cliente autentica al proveedor, lee el catálogo firmado y solicita su objeto
+con el permiso del lector. El registro local `restore-v1` vincula la versión
+firmada con el destino original. HiveScope verifica el objeto en un archivo
+temporal privado y compara sus bytes y su longitud con el archivo de destino.
 [Registro de la recuperación](file-catalog.md)
 
-Tras reiniciar, abre el catálogo firmado original y llama a `ReopenPublication`
-con su objeto cifrado, el destino elegido y el directorio de estado. El lector
-vuelve a verificar el objeto en otro archivo temporal privado y lo compara byte
-por byte con el destino existente. Si coinciden, confirma el guardado tras
-sincronizar el archivo de destino y su directorio. Si los bytes difieren,
-`ErrDestinationDiffers` indica al cliente que conserve el archivo y pida un
-destino nuevo. Si el objeto está inaccesible o falla una sincronización, el
-guardado sigue incierto. El cliente de escritorio deberá invocar esta API local
-de Go al reabrir una recuperación.
+- **Confirmado.** `Save confirmed.` indica que los bytes coinciden, se han
+  sincronizado el archivo y su directorio padre, y la ruta sigue apuntando a
+  ese archivo. El directorio del intento queda disponible para repetir la
+  comprobación. Puedes eliminar ese directorio después de confirmar el guardado.
+- **Diferente.** Si los bytes difieren, se conservan el archivo existente y el
+  registro del intento. Para recuperar una copia aparte, ejecuta `recover` con
+  un destino nuevo.
+- **Sin confirmar.** Si falta el registro o no corresponde al intento, se ha
+  revocado el permiso, falla la transferencia o el archivo cambia durante la
+  comparación, el guardado sigue sin confirmar. Conserva el destino y el
+  directorio del intento. Si el fallo es temporal, vuelve a ejecutar el mismo
+  comando cuando se resuelva.
+
+El ensayo en LAN virtual conserva entre procesos un registro real de
+recuperación de un archivo de 4.194.305 bytes. Una nueva ejecución de la CLI
+debe preservar el archivo con su último byte modificado. Otra debe confirmar
+los bytes originales. Este ensayo reproduce un reinicio antes de confirmar el
+guardado. Un corte eléctrico físico requiere una prueba aparte.
+[Ensayo en LAN virtual](../../scripts/test-recovery-processes.sh)
 
 En la prueba de cinco bytes ya terminó el proceso que guardó el archivo. Al
 reabrirlo se confirma `Hive\n`. Si una edición local cambia solo el último byte

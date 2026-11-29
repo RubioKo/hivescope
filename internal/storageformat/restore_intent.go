@@ -11,9 +11,11 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 const intentName = "restore-v1"
+const attemptPrefix = ".hivescope-restore-"
 
 // PrepareNewRestore allocates a private intent directory beside a new local
 // destination. Call this only after unlocking the package. Atomic publication
@@ -36,7 +38,7 @@ func PrepareNewRestore(destination string) (string, error) {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return "", err
 	}
-	state := ".hivescope-restore-" + rand.Text()
+	state := attemptPrefix + rand.Text()
 	if err := dir.root.Mkdir(state, 0700); err != nil {
 		return "", err
 	}
@@ -78,6 +80,41 @@ func openRestoreState(path string, destDir *os.File) (*publicationDirectory, err
 	}
 	if os.SameFile(dest, info) {
 		return nil, errors.Join(errors.New("restore state requires a separate directory"), state.close())
+	}
+	return state, nil
+}
+
+// An explicit CLI path must identify a private attempt beside the chosen
+// destination. Verify the handles that will be used for comparison staging.
+func openRestoreAttempt(path string, destDir *os.File) (*publicationDirectory, error) {
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	leaf, err := filepath.Rel(destDir.Name(), absolute)
+	if err != nil || leaf != filepath.Base(leaf) || !strings.HasPrefix(leaf, attemptPrefix) || len(leaf) == len(attemptPrefix) {
+		return nil, errors.New("choose the restore attempt directory beside the destination")
+	}
+	if err := checkPrivateRestoreDir(destDir); err != nil {
+		return nil, err
+	}
+	state, err := openRestoreState(absolute, destDir)
+	if err != nil {
+		return nil, err
+	}
+	held, err := state.native.Stat()
+	if err == nil {
+		var entry os.FileInfo
+		entry, err = os.Lstat(absolute)
+		if err == nil && (!entry.IsDir() || !os.SameFile(entry, held)) {
+			err = errors.New("restore attempt directory was redirected or changed")
+		}
+	}
+	if err == nil {
+		err = checkPrivateRestoreDir(state.native)
+	}
+	if err != nil {
+		return nil, errors.Join(err, state.close())
 	}
 	return state, nil
 }

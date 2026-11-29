@@ -1,4 +1,4 @@
-<!-- docs-pair: readiness; revision: 33 -->
+<!-- docs-pair: readiness; revision: 34 -->
 
 [English](readiness.md) | [Español](../es/readiness.md) | [Index](README.md)
 
@@ -356,8 +356,8 @@ and retry. A revoked grant stops the download.
 
 If HiveScope reports an uncertain save, keep the package, the destination and
 the private `.hivescope-restore-*` directory identified in the message. The
-complete file may already be present. The internal restore API can recheck it
-against the same verified version. [Checking an uncertain save](#check-an-uncertain-save-after-restart)
+complete file may already be present. Use `hivescope verify-save` to check
+that file against the same version. [Check an uncertain save after restart](#check-an-uncertain-save-after-restart)
 
 ## Scope and contracts
 
@@ -716,23 +716,47 @@ NTFS trial completed that flush. [Linux directory synchronization](https://man7.
 
 ### Check an uncertain save after restart
 
-If the directory flush fails after the rename, the API returns
-`ErrPublicationUncertain`. The complete new file may already be visible.
-For a restore that can be checked later, call `SaveRecoverableObject` with a
-private state directory dedicated to that restore. Keep this directory along
-with access to the original recovery package and the chosen destination.
-An earlier one-shot save lacks the binding needed for this check.
-[Restore record](file-catalog.md)
+After restarting HiveScope, use the original recovery package and the same
+destination path used by `recover`. For `--state`, give the exact directory
+for that attempt, beside the destination. Replace `EXAMPLE` below with the
+suffix from the recovery message. If the process stopped before displaying
+that name, look for `.hivescope-restore-*` beside the destination. Only a
+record for that path and signed version can confirm the save. Keep the
+provider reachable and enter the package passphrase at the hidden prompt.
 
-After restart, reopen the original signed catalog and call `ReopenPublication`
-with its encrypted object, the chosen destination and the state directory.
-The reader verifies the object again in a separate private temporary file and
-compares it byte for byte with the existing destination. A match confirms the
-save only after the destination and its parent directory have both been flushed.
-If the bytes differ, `ErrDestinationDiffers` tells the caller to preserve the
-file and ask for a fresh destination. If the object is unavailable or a flush
-fails, the save remains uncertain. The desktop client will need to call this
-local Go API when reopening a restore.
+```sh
+./hivescope verify-save --package "snapshot.hsrp" --destination "restored/lecture.wav" \
+  --state "restored/.hivescope-restore-EXAMPLE"
+```
+
+For the Windows example above, use the original paths in PowerShell.
+
+```powershell
+.\hivescope.exe verify-save --package "snapshot.hsrp" --destination "$env:USERPROFILE\HiveScope-Restored\lecture.wav" --state "$env:USERPROFILE\HiveScope-Restored\.hivescope-restore-EXAMPLE"
+```
+
+The client authenticates the provider, reads the signed catalog and requests
+its object under the reader's grant. The local `restore-v1` record binds the
+signed version to the original destination. HiveScope verifies the object in
+a private temporary file and compares its bytes and length with the existing
+destination. [Restore record](file-catalog.md)
+
+- **Confirmed.** `Save confirmed.` means the bytes match, the file and its
+  parent directory were flushed, and the path still identifies that file.
+  The attempt directory remains available if you need to repeat the check.
+  You can remove that directory after confirmation.
+- **Different.** A mismatch preserves the existing file and the attempt
+  record. To recover a separate copy, run `recover` with a new destination.
+- **Inconclusive.** A missing or mismatched record, a revoked grant, a
+  transfer error or a file that changes during comparison prevents
+  confirmation. Keep the destination and attempt directory. For a transient
+  failure, retry the same command once the cause is resolved.
+
+The virtual LAN rehearsal retains a real restore record across processes for
+a 4,194,305-byte file. One fresh CLI process must preserve a file whose final
+byte was changed. Another must confirm the original bytes. This exercises a
+restart before confirmation. Physical power loss requires a separate trial.
+[Virtual LAN rehearsal](../../scripts/test-recovery-processes.sh)
 
 In the five-byte test the process that saved the file has exited. Reopening
 confirms `Hive\n`. After a local edit changes only the last byte to `!`, the
