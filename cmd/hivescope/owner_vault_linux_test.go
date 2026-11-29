@@ -37,12 +37,12 @@ func TestOwnerVaultBindsBothKeysAndPublicTerms(t *testing.T) {
 	defer clear(encoded[:])
 	hex.Encode(encoded[:2*sha256.Size], digest[:])
 	hex.Encode(encoded[2*sha256.Size:], seeds[:])
-	if err := verifyOwnerRecord(p, encoded[:]); err != nil {
+	if err := verifyOwnerRecord(p, encoded[:], nil); err != nil {
 		t.Fatal("owner could not verify the enrolled keys")
 	}
 	changed := p
 	changed.agreement.Expiry = changed.agreement.Expiry.Add(time.Second)
-	if err := verifyOwnerRecord(changed, encoded[:]); !errors.Is(err, errOwnerKeys) {
+	if err := verifyOwnerRecord(changed, encoded[:], nil); !errors.Is(err, errOwnerKeys) {
 		t.Fatal("changed public terms accepted under the original keys")
 	}
 	for i, name := range []string{"authority", "uploader"} {
@@ -53,7 +53,7 @@ func TestOwnerVaultBindsBothKeysAndPublicTerms(t *testing.T) {
 			corrupt := encoded
 			defer clear(corrupt[:])
 			hex.Encode(corrupt[2*sha256.Size:], badSeeds[:])
-			if !errors.Is(verifyOwnerRecord(p, corrupt[:]), errOwnerKeys) {
+			if !errors.Is(verifyOwnerRecord(p, corrupt[:], nil), errOwnerKeys) {
 				t.Fatal("a mismatched key under the right enrollment digest was accepted")
 			}
 		})

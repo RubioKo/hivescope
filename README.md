@@ -1,4 +1,4 @@
-<!-- docs-pair: home; revision: 23 -->
+<!-- docs-pair: home; revision: 24 -->
 
 English | [Español](README.es.md)
 
@@ -26,6 +26,14 @@ Return the public `provider.json` to the owner. The owner runs
 `hivescope confirm-owner` with the full fingerprint displayed on the
 provider's terminal, obtained independently of the file. The agreement
 becomes confirmed when the fingerprint and the original terms match.
+
+If you lose the owner's computer, a separate encrypted authority backup lets you
+revoke read access from a new Linux profile. Create it with `export-authority` after
+confirmation. Keep the public agreement independently and save each new signed
+grant before sending it. You will need the latest one even if the provider
+has yet to acknowledge it. The authority backup gives you administrative control of that agreement.
+File recovery uses its own package and passphrase.
+[Restore administrative access and revoke a reader](docs/en/readiness.md#restore-administrative-access)
 
 Start or restart that provider with the same profile and its LAN address.
 This example uses `192.168.1.20:4001`.

@@ -35,11 +35,9 @@ def require_identity_refusal(command, condition):
         raise RuntimeError(f"the provider did not reject startup with a {condition} identity")
 
 
-def prepare_profile(directory, command):
-    enrollment = directory / "enrollment.json"
-    fixture = json.loads(enrollment.read_bytes())
+def public_profile(fixture):
     agreement = fixture["Agreement"]
-    public = {
+    return {
         "version": 1,
         "store_id": bytes(fixture["StoreID"]).hex(),
         "provider_key": bytes(agreement["ProviderKey"]).hex(),
@@ -50,6 +48,12 @@ def prepare_profile(directory, command):
         "start": agreement["Start"],
         "expiry": agreement["Expiry"],
     }
+
+
+def prepare_profile(directory, command):
+    enrollment = directory / "enrollment.json"
+    fixture = json.loads(enrollment.read_bytes())
+    public = public_profile(fixture)
     with (directory / "provider.json").open("x", encoding="utf-8") as profile:
         json.dump(public, profile)
     require_identity_refusal(command, "missing")
@@ -119,12 +123,12 @@ def store_identity(profile):
     return [(s.st_dev, s.st_ino) for s in (path.stat() for path in files)]
 
 
-def identity_count():
+def identity_count(attributes="{'application': 'hivescope'}"):
     # SearchItems returns only object paths. The observer never reads a seed.
     entries = subprocess.run(
         ["gdbus", "call", "--session", "--dest", "org.freedesktop.secrets",
          "--object-path", LOGIN, "--method", "org.freedesktop.Secret.Collection.SearchItems",
-         "{'application': 'hivescope'}"], capture_output=True, check=True, timeout=5,
+         attributes], capture_output=True, check=True, timeout=5,
     )
     return entries.stdout.count(("'" + LOGIN + "/").encode("ascii"))
 
@@ -189,12 +193,15 @@ def main():
 
 if __name__ == "__main__":
     if sys.argv[1] == "--keyring-exec":
-        # This mode runs one offline enrollment phase under a disposable
-        # session. The observer supplies the keyring passphrase on stdin.
+        # The first line unlocks this disposable session. A second, optional
+        # line carries a separate backup passphrase to a terminal driver.
         password = sys.stdin.buffer.readline().rstrip(b"\n")
         if not password:
             raise RuntimeError("missing disposable keyring passphrase")
+        child_input = sys.stdin.buffer.read(258)
+        if len(child_input) > 257:
+            raise RuntimeError("trial input exceeded its bound")
         with unlocked_keyring(password):
-            subprocess.run(sys.argv[2:], stdin=subprocess.DEVNULL, check=True)
+            subprocess.run(sys.argv[2:], input=child_input, check=True)
     else:
         main()

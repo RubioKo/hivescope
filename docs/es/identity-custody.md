@@ -1,4 +1,4 @@
-<!-- docs-pair: identity-custody; revision: 4 -->
+<!-- docs-pair: identity-custody; revision: 5 -->
 
 [English](../en/identity-custody.md) | [Español](identity-custody.md) | [Índice](README.md)
 
@@ -193,12 +193,12 @@ antes de ausentarte. [Búsqueda en la colección y comportamiento del bloqueo](h
 
 ## Recuperar la facultad de administrar
 
-Durante el alta, el propietario exporta por separado una **copia de la autoridad**
+Tras confirmar el alta, el propietario exporta por separado una **copia de la autoridad**
 fuera de línea con otra contraseña robusta. Guardarla separada del paquete de
 lectura y mantener cada contraseña separada de su exportación. El propietario
-conserva además las huellas públicas del alta y la última autorización firmada
-que el proveedor confirmó. Esos registros públicos identifican la autoridad y
-su última generación conocida.
+conserva además las huellas públicas del alta y guarda cada permiso firmado
+antes de enviarlo. El permiso firmado más reciente, incluso si su confirmación
+sigue pendiente, identifica la última generación que emitió el propietario.
 
 La copia administrativa ocupa 145 bytes. Su cabecera de 33 bytes contiene ASCII
 `HSAB`, versión `01`, una sal aleatoria nueva de 16 bytes y un nonce aleatorio
@@ -221,18 +221,51 @@ permiten intentar adivinar su contraseña fuera de línea.
    almacén de confianza y mantener un solo dispositivo emisor. Obtener el último
    registro firmado del operador local de confianza del proveedor y compararlo
    con el último que conoce el propietario. Verificar ambos contra la autoridad y
-   el alcance fijados. Si el proveedor está atrasado, reconciliarlo usando el
-   registro más reciente firmado por el propietario. Resolver los registros
-   contradictorios de igual generación antes de emitir otro. Emitir una
-   generación mayor que la más alta verificada. Activar una nueva credencial de
+   el alcance fijados. Resolver los registros contradictorios de igual generación
+   antes de emitir otro. Para revocar el acceso en un proveedor atrasado, enviar
+   solo revocaciones firmadas y elegir el registro final a partir de la generación
+   verificada más alta. Todo cambio nuevo debe aumentar la generación. Activar una nueva credencial de
    lectura también exige el material de lectura de la carpeta para poder generar
    una exportación utilizable.
 3. Con solo el paquete de lectura, el dueño puede recuperar archivos si la
-   autorización sigue vigente. Con solo la copia de la autoridad puede revocar
-   un lector y carece de las claves para descifrar el archivo. Perder ambas
+   autorización sigue vigente. Para revocar a un lector, el propietario utiliza
+   la copia de la autoridad desbloqueada como única credencial secreta, junto con
+   el acuerdo público de confianza y los registros de permisos firmados. Para
+   descifrar el archivo siguen haciendo falta sus claves de lectura. Perder ambas
    copias de la semilla de autoridad impide firmar más cambios para ese acuerdo.
    Si se compromete la autoridad, cerrar el acuerdo localmente y dar de alta uno
    nuevo.
+
+### Recuperar la administración desde la CLI de Linux
+
+`export-authority` comprueba el perfil original, el acuerdo confirmado y el
+llavero de inicio de GNOME desbloqueado. Pide dos veces la nueva contraseña
+y guarda la copia cifrada en una ruta nueva. Conserva por separado una copia
+de confianza del archivo público `confirmed.json` del propietario. HSAB
+autentica la carpeta, el acuerdo, la clave del proveedor y la semilla de la
+autoridad. Los términos completos y el identificador del almacén proceden de
+ese registro guardado por separado.
+
+`restore-authority` autentica HSAB sin conectarse a la red y compara su
+alcance y la clave pública derivada con el registro antes de crear un perfil
+o acceder al llavero. El nuevo perfil administrativo vincula la autoridad
+restaurada al acuerdo completo. Carece de claves de subida y de lectura.
+Retira el perfil original de la administración antes de cambiar permisos.
+
+Para revocar, aporta el último registro firmado que guardó el propietario y
+el que facilitó el operador de confianza del proveedor. `revoke-access` los
+compara con la revocación local, si existe. Un conflicto de la misma
+generación requiere reconciliación. Si el permiso verificado más reciente
+está activo, el comando firma y guarda una revocación de la generación
+siguiente antes de enviarla. Si ya está revocado, puede reenviar la misma
+revocación. El comando envía únicamente revocaciones firmadas. Si el proveedor
+reinicia con una revocación anterior pendiente, el propietario puede reenviar
+el registro exacto del operador, verificar su recibo y reintentar la revocación
+más reciente. El comando confirma el éxito cuando el proveedor verificado
+devuelve el resumen del registro firmado final. Si se pierde la respuesta,
+reintenta con los mismos registros. El lector conserva los bytes recibidos
+antes de la revocación.
+[Comandos y procedencia de los permisos firmados](readiness.md#recuperar-la-administración)
 
 ## Casos de aceptación de la primera implementación
 

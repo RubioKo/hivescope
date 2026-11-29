@@ -1,4 +1,4 @@
-<!-- docs-pair: readiness; revision: 28 -->
+<!-- docs-pair: readiness; revision: 29 -->
 
 [English](../en/readiness.md) | [Español](readiness.md) | [Índice](README.md)
 
@@ -127,6 +127,72 @@ proveedor o almacén no puede sustituir al primero. Este paso local establece
 la identidad del proveedor para el trabajo posterior. Emitir un permiso de
 lectura, exportar la copia de la autoridad (`HSAB`) y guardar un archivo del
 usuario son operaciones independientes del alta.
+
+## Recuperar la administración
+
+Tras confirmar el acuerdo, elige un nombre de archivo nuevo en un directorio
+privado de tu cuenta Linux. Desbloquea el llavero del propietario original y
+ejecuta estos comandos.
+
+```sh
+mkdir -m 700 "$HOME/hivescope-backups"
+./hivescope export-authority --profile "$HOME/hivescope-owner" \
+  --output "$HOME/hivescope-backups/authority.hsab"
+```
+
+Introduce dos veces una contraseña robusta y distinta. La terminal oculta lo
+que escribes. Guarda la copia cifrada fuera de línea y la contraseña por
+separado. Conserva una copia independiente y de confianza de
+`$HOME/hivescope-owner/confirmed.json`. Cada vez que firmes un cambio de
+permiso, guarda sus bytes exactos antes de enviarlo al proveedor.
+
+En la nueva cuenta o computadora Linux, desbloquea su llavero de GNOME. Lleva
+la copia cifrada y el acuerdo público de confianza a ese equipo e indica sus
+rutas. Elige un perfil nuevo bajo un directorio que solo tú puedas modificar.
+
+```sh
+./hivescope restore-authority --backup authority.hsab --agreement confirmed.json \
+  --profile "$HOME/hivescope-admin"
+```
+
+La restauración se ejecuta sin conexión. Comprueba la contraseña, el alcance
+y la clave pública de la autoridad antes de crear el perfil. La clave
+restaurada permite firmar una revocación. Para recuperar el contenido de un
+archivo hace falta el paquete de lectura independiente. Mantén un único perfil
+activo para emitir cambios administrativos.
+
+Para revocar, consigue dos registros binarios del acuerdo confirmado.
+El propietario aporta el permiso firmado más reciente, incluso si aún espera
+su confirmación.
+El operador de confianza del proveedor aporta el último registro firmado de su
+almacén. En el ensayo sintético, el archivo del propietario contiene los 198
+bytes exactos del permiso firmado. El operador detiene al proveedor. Si no hay una
+revocación pendiente, abre `store/grants.sqlite` en modo de solo lectura,
+extrae el campo binario `record`
+de la fila `id=1` de la tabla `enrollment` y entrega únicamente esos bytes.
+Si una interrupción dejó `store/grant.pending`, la fila de SQLite aún puede
+contener el permiso anterior. El operador debe abrir el almacén con los
+datos de su alta original y entregar el registro firmado que devuelve
+`Store.PendingRevocation()`. Si se produce un error, debe reconciliar el
+almacén antes de continuar. Un punto de control o un resumen por sí solos
+carecen de la firma. Un acuerdo
+recién dado de alta todavía carece de permisos. Para emitir el permiso inicial
+y exportar el registro del proveedor aún se necesitan herramientas ajenas a la
+CLI de usuario. [Extracción del registro en el ensayo](../../scripts/test-authority-process.py)
+
+Inicia al proveedor del acuerdo. Guarda los dos registros en los archivos
+indicados y, desde el perfil restaurado, utiliza la dirección del proveedor en la LAN.
+
+```sh
+./hivescope revoke-access --profile "$HOME/hivescope-admin" --provider 192.168.1.20:4001 \
+  --owner-grant owner.grant --provider-grant provider.grant
+```
+
+`Revocation confirmed.` indica que el proveedor verificado confirmó el resumen
+de los bytes exactos de la revocación firmada. Si se perdió la respuesta,
+reintenta desde el mismo perfil con los mismos registros. El lector conserva
+las copias que ya había recuperado.
+[Diseño de la recuperación administrativa](identity-custody.md#recuperar-la-administración-desde-la-cli-de-linux)
 
 ## Iniciar el proveedor ya preparado
 
@@ -483,8 +549,8 @@ Cada caso empieza con claves nuevas y un proveedor vacío. Cuando el propietario
 ambos elementos y guarda el recibo firmado, se cierran su proceso y el del
 proveedor. Otro proceso del proveedor abre el mismo almacén.
 
-Los casos de recuperación y revocación se ejecutan dentro del binario de
-pruebas. El reemplazo arranca con un solo archivo, el paquete de recuperación
+En los casos del archivo vacío y del de varios bloques, el binario de pruebas
+ejecuta el lector. El reemplazo arranca con un solo archivo, el paquete de recuperación
 cifrado. Recibe la contraseña por la entrada estándar y genera su propia identidad de
 dispositivo. El ensayo comprueba que el reemplazo tiene el acceso denegado al
 archivo fuente y a las claves del propietario, a la configuración y la base de
@@ -493,8 +559,9 @@ observador. Luego lee el catálogo y el objeto por TCP. Solo el observador
 compara el resultado guardado con el original, byte por byte, para un archivo
 vacío y otro de 4 MiB + 1 byte de datos aleatorios recién generados.
 
-Después de esa primera comparación, el propietario de la carpeta firma una
-revocación de generación 8. El observador espera a que el propietario compruebe
+Después de esa primera comparación, el propietario firma una revocación de
+generación 8. El caso del archivo vacío utiliza la autoridad original y el
+del archivo de varios bloques, el perfil restaurado. El observador espera a que el propietario compruebe
 que el proveedor confirmó ese registro exacto. Entonces reinicia el proveedor
 con el mismo almacén. El reemplazo conserva en memoria su identidad, el paquete
 de generación 7 desbloqueado y el catálogo verificado. Firma un reto nuevo para
@@ -536,6 +603,17 @@ un dígito de la huella, usa la identidad de un segundo proveedor y altera
 el vencimiento. Cada caso debe dejar el acuerdo pendiente. La respuesta
 correcta debe confirmarlo, un reintento idéntico debe conservar el registro y
 un proveedor distinto debe recibir un rechazo si intenta sustituir al primero.
+
+Para comprobar la recuperación administrativa, el caso de varios bloques entrega
+a una cuenta Linux nueva la copia cifrada de la autoridad, su contraseña, el
+acuerdo confirmado por separado y ambos permisos firmados. Una contraseña
+incorrecta o una carpeta distinta deben dejar intactos el perfil y el llavero.
+La cuenta restaurada debe revocar el permiso vigente y recibir la confirmación.
+Tras reiniciar al proveedor, el lector anterior debe recibir cero bytes del
+catálogo y del objeto. Los 4.194.305 bytes recuperados previamente deben seguir
+coincidiendo con el archivo de referencia. Estos son los criterios de aceptación
+del ensayo automatizado en la LAN virtual.
+[Prueba de la autoridad](../../scripts/test-authority-process.py) · [Ejecución de los procesos](../../scripts/test-recovery-processes.sh)
 
 ### Guardar en el destino elegido
 

@@ -1,4 +1,4 @@
-<!-- docs-pair: roadmap; revision: 11 -->
+<!-- docs-pair: roadmap; revision: 12 -->
 
 [English](roadmap.md) | [Español](../es/roadmap.md) | [Index](README.md)
 
@@ -34,6 +34,13 @@ file on the replacement computer. Automated LAN trials run on one Linux
 kernel and exercise a restart after revocation. The command to back up a
 user's file and a trial on separate physical computers are pending.
 [Trial procedure and acceptance record](readiness.md)
+
+After confirmation, `export-authority` and `restore-authority` let the owner
+move administrative authority to a fresh Linux profile. With the signed grant
+records retained by both parties, `revoke-access` submits the revocation to the
+pinned provider. The automated trial checks the old reader after a provider
+restart and compares the previously recovered file byte for byte.
+[Administrative recovery procedure](readiness.md#restore-administrative-access)
 
 **Acceptance.** Turn off the original device. Using the saved recovery package,
 its password and a reachable provider, recover the file byte for byte. Revoke

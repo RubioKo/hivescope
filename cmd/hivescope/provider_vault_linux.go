@@ -29,6 +29,8 @@ static VaultResult access_vault(const gchar *attribute, const gchar *selector, c
 	SecretValue *value = NULL;
 	GHashTable *attributes = NULL;
 	GError *search_error = NULL;
+	GDBusConnection *restore_bus = NULL;
+	const char *restore_name = "org.hivescope.RestoreAuthority";
 	VaultResult result = VAULT_UNAVAILABLE;
 	// Some libsecret versions allow an environment override of the bus name.
 	if (service == NULL || g_strcmp0(g_dbus_proxy_get_name(G_DBUS_PROXY(service)), "org.freedesktop.secrets") != 0)
@@ -38,6 +40,24 @@ static VaultResult access_vault(const gchar *attribute, const gchar *selector, c
 		SECRET_COLLECTION_NONE, cancel, NULL);
 	if (login == NULL || secret_collection_get_locked(login))
 		goto out;
+
+	// Two destinations can share this keyring despite having different
+	// parent directory locks. Serialize search + create on the keyring's bus.
+	if (action == VAULT_CREATE && g_str_equal(attribute, "restored-authority")) {
+		GDBusConnection *bus = g_dbus_proxy_get_connection(G_DBUS_PROXY(service));
+		GVariant *reply = g_dbus_connection_call_sync(bus, "org.freedesktop.DBus", "/org/freedesktop/DBus",
+			"org.freedesktop.DBus", "RequestName", g_variant_new("(su)", restore_name,
+				(guint32)G_BUS_NAME_OWNER_FLAGS_DO_NOT_QUEUE), G_VARIANT_TYPE("(u)"),
+			G_DBUS_CALL_FLAGS_NONE, -1, cancel, NULL);
+		if (reply == NULL)
+			goto out;
+		guint32 status = 0;
+		g_variant_get(reply, "(u)", &status);
+		g_variant_unref(reply);
+		if (status != 1) // DBUS_REQUEST_NAME_REPLY_PRIMARY_OWNER
+			goto out;
+		restore_bus = bus;
+	}
 
 	attributes = g_hash_table_new(g_str_hash, g_str_equal);
 	g_hash_table_insert(attributes, "application", "hivescope");
@@ -77,6 +97,12 @@ static VaultResult access_vault(const gchar *attribute, const gchar *selector, c
 		}
 	}
 out:
+	if (restore_bus != NULL) {
+		GVariant *reply = g_dbus_connection_call_sync(restore_bus, "org.freedesktop.DBus", "/org/freedesktop/DBus",
+			"org.freedesktop.DBus", "ReleaseName", g_variant_new("(s)", restore_name), G_VARIANT_TYPE("(u)"),
+			G_DBUS_CALL_FLAGS_NONE, -1, NULL, NULL);
+		g_clear_pointer(&reply, g_variant_unref);
+	}
 	g_clear_error(&search_error);
 	g_clear_pointer(&attributes, g_hash_table_unref);
 	if (value != NULL)

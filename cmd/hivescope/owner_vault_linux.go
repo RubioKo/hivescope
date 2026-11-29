@@ -52,15 +52,19 @@ func saveOwnerKeys(ctx context.Context, p providerProfile, seeds []byte) error {
 }
 
 func verifyOwnerKeys(ctx context.Context, p providerProfile) error {
+	return withOwnerAuthority(ctx, p, nil)
+}
+
+func withOwnerAuthority(ctx context.Context, p providerProfile, use func([]byte) error) error {
 	var encoded [2 * ownerRecordSize]byte
 	defer clear(encoded[:])
 	if err := accessVault(ctx, ownerKeyringItem(p), encoded[:], vaultLoad); err != nil {
 		return err
 	}
-	return verifyOwnerRecord(p, encoded[:])
+	return verifyOwnerRecord(p, encoded[:], use)
 }
 
-func verifyOwnerRecord(p providerProfile, encoded []byte) error {
+func verifyOwnerRecord(p providerProfile, encoded []byte, use func([]byte) error) error {
 	var record [ownerRecordSize]byte
 	defer clear(record[:])
 	if !decodeKeyHex(record[:], encoded) {
@@ -73,6 +77,9 @@ func verifyOwnerRecord(p providerProfile, encoded []byte) error {
 	digest := sha256.Sum256(terms)
 	if !bytes.Equal(digest[:], record[:sha256.Size]) || !ownerSeedsMatch(p, record[sha256.Size:]) {
 		return errOwnerKeys
+	}
+	if use != nil {
+		return use(record[sha256.Size : sha256.Size+ed25519.SeedSize : sha256.Size+ed25519.SeedSize])
 	}
 	return nil
 }

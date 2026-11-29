@@ -85,29 +85,42 @@ func publishOwnerConfirmation(dir *os.File, record providerProfile) error {
 	if err != nil {
 		return errors.New("could not encode provider confirmation")
 	}
+	err = writeNewPrivateFile(dir, confirmedRecord, data)
+	if errors.Is(err, unix.EEXIST) {
+		return verifySavedConfirmation(dir, record)
+	}
+	if errors.Is(err, errPrivatePublicationUncertain) {
+		return errOwnerConfirmationUncertain
+	}
+	return err
+}
+
+var errPrivatePublicationUncertain = errors.New("file published but its final save could not be confirmed")
+
+// Stage privately and publish exactly once, including when a destination races us.
+func writeNewPrivateFile(dir *os.File, name string, data []byte) error {
+	dirfd := int(dir.Fd())
 	fd, err := unix.Openat(dirfd, ".", unix.O_TMPFILE|unix.O_WRONLY|unix.O_CLOEXEC, 0600)
 	if err != nil {
-		return errors.New("could not stage the confirmation; the profile filesystem must support unnamed temporary files")
+		return errors.New("could not stage the file; the filesystem must support unnamed temporary files")
 	}
-	file := os.NewFile(uintptr(fd), confirmedRecord)
+	file := os.NewFile(uintptr(fd), name)
 	if _, err = file.Write(data); err == nil {
 		err = file.Sync()
 	}
 	if err != nil {
 		file.Close()
-		return errors.New("could not persist the staged confirmation")
+		return errors.New("could not persist the staged file")
 	}
 	// The link is the single publication point. Two processes may prepare
 	// different records, but only the first can acquire the final name.
-	err = unix.Linkat(unix.AT_FDCWD, fmt.Sprintf("/proc/self/fd/%d", fd), dirfd, confirmedRecord, unix.AT_SYMLINK_FOLLOW)
+	err = unix.Linkat(unix.AT_FDCWD, fmt.Sprintf("/proc/self/fd/%d", fd), dirfd, name, unix.AT_SYMLINK_FOLLOW)
 	closeErr := file.Close()
-	if errors.Is(err, unix.EEXIST) {
-		return verifySavedConfirmation(dir, record)
-	} else if err != nil {
-		return errors.New("could not publish the provider confirmation")
+	if err != nil {
+		return err
 	}
 	if err := dir.Sync(); err != nil || closeErr != nil {
-		return errOwnerConfirmationUncertain
+		return errPrivatePublicationUncertain
 	}
 	return nil
 }

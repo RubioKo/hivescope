@@ -59,6 +59,7 @@ CGO_ENABLED=1 GOPROXY=off go build -mod=readonly -o "$work/hivescope-provider" .
 install -m 0444 scripts/test-recovery-terminal.py "$work/test-recovery-terminal.py"
 install -m 0444 scripts/test-serving-process.py "$work/test-serving-process.py"
 install -m 0444 scripts/test-owner-enrollment.py "$work/test-owner-enrollment.py"
+install -m 0444 scripts/test-authority-process.py "$work/test-authority-process.py"
 test_name=TestIsolatedRecoveryRole
 "$work/conformance.test" -test.list "^$test_name$" | grep -Fxq "$test_name"
 chmod 0711 "$work"
@@ -126,15 +127,53 @@ compare_restored() {
   as_identity "$uid" "$uid" "$profile" cat -- "$filename" | cmp -- "$reference" -
 }
 
+keyring_command() {
+  local uid=$1 gid=$2 profile=$3
+  shift 3
+  as_identity "$uid" "$gid" "$profile" env XDG_RUNTIME_DIR="$profile/runtime" \
+    XDG_DATA_HOME="$profile/data" XDG_CONFIG_HOME="$profile/config" \
+    timeout -k 3s 60s dbus-run-session -- python3 -I "$work/test-serving-process.py" --keyring-exec "$@"
+}
+
+prepare_restored_authority() {
+  local owner_uid=$1 provider_uid=$2 admin_uid=$3 root=$4
+  local owner="$root/owner" provider="$root/provider" admin="$root/admin" observer="$root/observer"
+  local trial="$work/test-authority-process.py" name
+  sudo -n install -d -m 0700 -o "$admin_uid" -g "$admin_uid" "$admin" "$admin/runtime"
+  as_identity "$owner_uid" "$owner_uid" "$owner" mkdir -m 0700 runtime
+  { od -An -v -N32 -tx1 /dev/urandom | tr -d ' \n'; echo; } >"$observer/admin-vault-password"
+  { od -An -v -N32 -tx1 /dev/urandom | tr -d ' \n'; echo; } >"$observer/backup-passphrase"
+  as_identity "$provider_uid" "$provider_uid" "$provider" python3 -I "$trial" public-profile |
+    as_identity "$owner_uid" "$owner_uid" "$owner" sh -c 'cat >provider.json'
+  { od -An -v -N32 -tx1 /dev/urandom | tr -d ' \n'; echo; cat "$observer/backup-passphrase"; } |
+    keyring_command "$owner_uid" "$owner_uid" "$owner" python3 -I "$trial" export "$work/hivescope-provider"
+
+  # Carry only the encrypted authority, trusted public records, and independent
+  # backup passphrase to the new administrator. The file reader has its own UID.
+  for name in authority.hsab original/confirmed.json owner.grant; do
+    as_identity "$owner_uid" "$owner_uid" "$owner" cat -- "$name" |
+      as_identity "$admin_uid" "$admin_uid" "$admin" sh -c 'cat >"$1"' sh "${name##*/}"
+  done
+  as_identity "$provider_uid" "$provider_uid" "$provider" python3 -I "$trial" provider-grant |
+    as_identity "$admin_uid" "$admin_uid" "$admin" sh -c 'cat >provider.grant'
+  cat "$observer/admin-vault-password" "$observer/backup-passphrase" |
+    keyring_command "$admin_uid" "$admin_uid" "$admin" python3 -I "$trial" restore "$work/hivescope-provider"
+}
+
 run_case() {
   local name=$1 bytes=$2 root="$work/$1"
   local owner_uid=$3 provider_uid=$(($3 + 1)) replacement_uid=$(($3 + 2))
+  local admin_uid
   local observer="$root/observer" owner="$root/owner" provider="$root/provider" replacement="$root/replacement"
   # The desktop keyring needs a named account. Give it a distinct,
   # unprivileged UID with a fresh HOME, XDG directories and session bus.
   if [[ "$name" == cli ]]; then
     provider_uid=$(id -u nobody)
     (( provider_uid != 0 && provider_uid != EUID ))
+  elif [[ "$name" == multiblock ]]; then
+    owner_uid=$(id -u games)
+    admin_uid=$(id -u nobody)
+    (( owner_uid != 0 && admin_uid != 0 && owner_uid != admin_uid && owner_uid != EUID && admin_uid != EUID ))
   fi
   mkdir -m 0711 "$root"
   mkdir -m 0700 "$observer" "$observer/owner" "$observer/provider"
@@ -202,6 +241,9 @@ run_case() {
     printf 'Init-provider CLI passed: same pinned identity, store inode and signed grant state after provider and keyring process restarts.\n'
     return
   fi
+  if [[ "$name" == multiblock ]]; then
+    prepare_restored_authority "$owner_uid" "$provider_uid" "$admin_uid" "$root"
+  fi
   start_provider reopened-provider "$provider_uid" "$provider" "$observer/recovery.log"
   # Keep the same replacement process, device identity and verified catalog
   # across the restart. Only the observer can open the control pipe by name.
@@ -215,7 +257,14 @@ run_case() {
     wait_for_line "$replacement_pid" 'HiveScope replacement recovered' "$observer/replacement.log"
     compare_restored "$replacement_uid" "$replacement" "$observer/reference.bin" 3>&-
 
-    role revoking-owner "$owner_uid" "$owner_uid" "$owner" </dev/null 3>&-
+    if [[ "$name" == multiblock ]]; then
+      keyring_command "$admin_uid" "$admin_uid" "$root/admin" "$work/hivescope-provider" revoke-access \
+        --profile restored --provider 192.0.2.2:4001 --owner-grant owner.grant --provider-grant provider.grant \
+        <"$observer/admin-vault-password" 3>&- >"$observer/admin-revocation.log"
+      grep -Fxq 'Revocation confirmed.' "$observer/admin-revocation.log"
+    else
+      role revoking-owner "$owner_uid" "$owner_uid" "$owner" </dev/null 3>&-
+    fi
     finish_provider "$observer/recovery.log"
     start_provider revoked-provider "$provider_uid" "$provider" "$observer/revoked.log" 3>&-
     printf 'revoked\n' >&3
@@ -228,6 +277,9 @@ run_case() {
   finish_provider "$observer/revoked.log"
   compare_restored "$replacement_uid" "$replacement" "$observer/reference.bin"
   printf 'Isolated revocation passed: %s, catalog DENIED (0 bytes), object DENIED (0 bytes), %d restored bytes preserved.\n' "$name" "$bytes"
+  if [[ "$name" == multiblock ]]; then
+    echo 'Authority backup CLI passed: a new administrator revoked the live grant after restoring the original confirmed authority.'
+  fi
 }
 
 run_case empty 0 "$first_uid"
@@ -238,10 +290,7 @@ run_case cli 4194305 "$((first_uid + 6))"
 # exchange public files; neither process can read the other role's keyring.
 enrollment_phase() {
   local uid=$1 gid=$2 profile=$3 phase=$4
-  as_identity "$uid" "$gid" "$profile" env XDG_RUNTIME_DIR="$profile/runtime" \
-    XDG_DATA_HOME="$profile/data" XDG_CONFIG_HOME="$profile/config" \
-    timeout -k 3s 60s dbus-run-session -- python3 -I "$work/test-serving-process.py" --keyring-exec \
-    python3 -I "$work/test-owner-enrollment.py" "$phase" "$work/hivescope-provider"
+  keyring_command "$uid" "$gid" "$profile" python3 -I "$work/test-owner-enrollment.py" "$phase" "$work/hivescope-provider"
 }
 
 test_owner_enrollment() {

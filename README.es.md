@@ -1,4 +1,4 @@
-<!-- docs-pair: home; revision: 23 -->
+<!-- docs-pair: home; revision: 24 -->
 
 [English](README.md) | Español
 
@@ -28,6 +28,14 @@ Devuelve al propietario el archivo público `provider.json`. El propietario
 ejecuta `hivescope confirm-owner` con la huella completa que muestra la terminal
 del proveedor, obtenida por un canal independiente del archivo. El acuerdo
 queda confirmado cuando coinciden la huella y los términos originales.
+
+Si pierdes el equipo del propietario, una copia cifrada de la clave de autoridad
+te permite revocar el acceso de lectura desde un perfil Linux nuevo. Créala con
+`export-authority` tras confirmar el acuerdo. Conserva por separado el acuerdo
+público y guarda cada permiso firmado antes de enviarlo. Necesitarás el último
+aunque el proveedor todavía no lo haya confirmado. Esta copia permite administrar
+ese acuerdo. La recuperación de archivos utiliza su propio paquete y contraseña.
+[Recuperar la administración y revocar un permiso](docs/es/readiness.md#recuperar-la-administración)
 
 Para iniciar o reiniciar ese proveedor, usa el mismo perfil y su dirección en
 la red local. El ejemplo usa `192.168.1.20:4001`.

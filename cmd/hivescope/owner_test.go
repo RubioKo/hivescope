@@ -18,6 +18,11 @@ func TestOwnerCommandsRejectIncompleteInputs(t *testing.T) {
 		{[]string{"confirm-owner", "--profile", "owner", "--provider", "record"}, confirmOwnerUsage},
 		{[]string{"confirm-owner", "--profile", "owner", "--provider", "record", "--fingerprint", strings.Repeat("a", 63)}, confirmOwnerUsage},
 		{[]string{"confirm-owner", "--profile", "owner", "--provider", "record", "--fingerprint", strings.Repeat("g", 64)}, confirmOwnerUsage},
+		{[]string{"export-authority", "--profile", "owner"}, exportAuthorityUsage},
+		{[]string{"export-authority", "--profile", "owner", "--output", "backup", "--passphrase", "example"}, exportAuthorityUsage},
+		{[]string{"restore-authority", "--profile", "new", "--backup", "backup"}, restoreAuthorityUsage},
+		{[]string{"revoke-access", "--profile", "new", "--provider", "127.0.0.1:5000", "--owner-grant", "grant"}, revokeAccessUsage},
+		{[]string{"revoke-access", "--profile", "new", "--provider", "0.0.0.0:5000", "--owner-grant", "grant", "--provider-grant", "other"}, revokeAccessUsage},
 	} {
 		var out, diag bytes.Buffer
 		if run(tc.args, &out, &diag) != 2 || out.Len() != 0 || diag.String() != tc.help+"\n" {

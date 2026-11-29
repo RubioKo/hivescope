@@ -7,17 +7,13 @@ import (
 	"crypto/ed25519"
 	"encoding/binary"
 	"errors"
-	"fmt"
 	"io"
 	"net/netip"
-	"unicode/utf8"
 
 	"filippo.io/edwards25519"
-	"golang.org/x/crypto/argon2"
 )
 
 const recoveryPackageSize = 255
-const recoveryHeaderSize = 33
 
 // ErrRecoveryAuthentication covers a wrong passphrase and an unauthenticated
 // package body. Neither case yields recovery credentials.
@@ -42,31 +38,9 @@ func WithRecoveryPackage(src io.Reader, passphrase []byte, use func(*RecoveryPac
 	if src == nil || use == nil {
 		return errors.New("recovery requires a package reader and a local continuation")
 	}
-	raw, err := io.ReadAll(io.LimitReader(src, recoveryPackageSize+1))
-	if err != nil {
-		return fmt.Errorf("read recovery package: %w", err)
-	}
-	if len(raw) != recoveryPackageSize {
-		return errors.New("invalid recovery package length")
-	}
-	if string(raw[:4]) != "HSRP" || raw[4] != 1 {
-		return errors.New("unsupported recovery package format")
-	}
-	if !utf8.Valid(passphrase) {
-		return errors.New("recovery passphrase must be valid UTF-8")
-	}
-
-	// HSRP v1 fixes Argon2id's work factors. The header supplies only salt
-	// and nonce. Authenticate all 33 header bytes as associated data.
-	key := argon2.IDKey(passphrase, raw[5:21], 3, 64*1024, 4, 32)
-	gcm, err := newGCM([32]byte(key))
-	clear(key)
+	payload, err := openPasswordExport(src, passphrase, "HSRP", recoveryPackageSize, ErrRecoveryAuthentication)
 	if err != nil {
 		return err
-	}
-	payload, err := gcm.Open(nil, raw[21:recoveryHeaderSize], raw[recoveryHeaderSize:], raw[:recoveryHeaderSize])
-	if err != nil {
-		return ErrRecoveryAuthentication
 	}
 	pkg, err := parseRecoveryPayload(payload)
 	clear(payload)

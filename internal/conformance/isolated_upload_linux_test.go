@@ -136,6 +136,9 @@ func runIsolatedOwner(t *testing.T, passphrase string) {
 	uploader := testPeerIdentity(t, owner.UploaderSeed)
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
+	if err := os.WriteFile("owner.grant", grant, 0600); err != nil {
+		t.Fatal(err)
+	}
 	if ack, err := lan.SubmitGrantUpdate(ctx, endpoint, a.ProviderKey, uploader, grant); err != nil || ack != sha256.Sum256(grant) {
 		t.Fatalf("expected acknowledgement of the owner's read grant: %v", err)
 	}
