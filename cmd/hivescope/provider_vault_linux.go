@@ -47,6 +47,8 @@ static VaultResult access_vault(const gchar *attribute, const gchar *selector, c
 		create_name = "org.hivescope.RestoreAuthority";
 	else if (g_str_equal(attribute, "first-reader"))
 		create_name = "org.hivescope.FirstReader";
+	else if (g_str_equal(attribute, "snapshot-keys"))
+		create_name = "org.hivescope.SnapshotKeys";
 	if (action == VAULT_CREATE && create_name != NULL) {
 		GDBusConnection *bus = g_dbus_proxy_get_connection(G_DBUS_PROXY(service));
 		GVariant *reply = g_dbus_connection_call_sync(bus, "org.freedesktop.DBus", "/org/freedesktop/DBus",

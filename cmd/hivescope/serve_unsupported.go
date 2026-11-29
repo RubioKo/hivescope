@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-func servePrepared(string, netip.AddrPort, io.Writer) error {
+func servePrepared(string, netip.AddrPort, uint64, io.Writer) error {
 	return errors.New("serving a prepared store requires a Linux build with cgo, SQLite and libsecret")
 }
 

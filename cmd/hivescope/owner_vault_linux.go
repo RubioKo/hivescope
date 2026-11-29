@@ -56,15 +56,22 @@ func verifyOwnerKeys(ctx context.Context, p providerProfile) error {
 }
 
 func withOwnerAuthority(ctx context.Context, p providerProfile, use func([]byte) error) error {
+	return withOwnerSeed(ctx, p, authoritySeedOffset, use)
+}
+
+const authoritySeedOffset = sha256.Size
+const uploaderSeedOffset = authoritySeedOffset + ed25519.SeedSize
+
+func withOwnerSeed(ctx context.Context, p providerProfile, offset int, use func([]byte) error) error {
 	var encoded [2 * ownerRecordSize]byte
 	defer clear(encoded[:])
 	if err := accessVault(ctx, ownerKeyringItem(p), encoded[:], vaultLoad); err != nil {
 		return err
 	}
-	return verifyOwnerRecord(p, encoded[:], use)
+	return verifyOwnerRecord(p, encoded[:], offset, use)
 }
 
-func verifyOwnerRecord(p providerProfile, encoded []byte, use func([]byte) error) error {
+func verifyOwnerRecord(p providerProfile, encoded []byte, offset int, use func([]byte) error) error {
 	var record [ownerRecordSize]byte
 	defer clear(record[:])
 	if !decodeKeyHex(record[:], encoded) {
@@ -79,7 +86,7 @@ func verifyOwnerRecord(p providerProfile, encoded []byte, use func([]byte) error
 		return errOwnerKeys
 	}
 	if use != nil {
-		return use(record[sha256.Size : sha256.Size+ed25519.SeedSize : sha256.Size+ed25519.SeedSize])
+		return use(record[offset : offset+ed25519.SeedSize : offset+ed25519.SeedSize])
 	}
 	return nil
 }

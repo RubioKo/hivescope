@@ -20,6 +20,10 @@
   confirmed agreement's read grant using both parties' signed records.
 - Added `grant-read` for the original Linux owner profile. It saves the first
   signed read grant before delivery and resends it if the acknowledgment is lost.
+- Added `backup`, `backup --resume` and `export-recovery` on Linux to create a
+  first encrypted snapshot, publish it to an enrolled provider and export its
+  password-protected recovery package. The provider can enable uploads with
+  a physical disk budget using `serve --upload-quota-mib`.
 
 - Se definieron el diseño y la hoja de ruta de la red comunitaria P2P HiveScope.
 - Se añadieron documentación y reglas de contribución equivalentes en inglés y español.
@@ -42,3 +46,7 @@
 - Se añadió `grant-read` para el perfil Linux del propietario original. Guarda
   el primer permiso de lectura firmado antes de enviarlo y lo reenvía si se pierde
   la confirmación.
+- Se añadieron `backup`, `backup --resume` y `export-recovery` en Linux para
+  crear una primera copia cifrada, publicarla en el proveedor registrado y
+  exportar su paquete de recuperación protegido con contraseña. El proveedor
+  puede habilitar las subidas con una cuota física mediante `serve --upload-quota-mib`.

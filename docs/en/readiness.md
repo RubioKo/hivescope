@@ -1,4 +1,4 @@
-<!-- docs-pair: readiness; revision: 30 -->
+<!-- docs-pair: readiness; revision: 31 -->
 
 [English](readiness.md) | [Español](../es/readiness.md) | [Index](README.md)
 
@@ -141,9 +141,61 @@ of those exact 198 bytes. If the connection closes before confirmation, keep
 the profile and rerun the same command. The provider may already hold the
 grant. It can confirm an identical retry. If it reports a conflicting record
 or a newer generation, reconcile the two parties' signed records. This command
-always uses generation 1. Creating the encrypted file snapshot and exporting
-its matching read package (`HSRP`) remain separate work.
+always uses generation 1.
 [Grant format and key custody](identity-custody.md#issue-the-first-read-grant-on-linux)
+
+## Back up one file and export its recovery package
+
+On the provider's Linux computer, start the enrolled store with a physical
+budget. The example allows 96 MiB. To change the budget of a running provider,
+stop it and restart it with the same profile.
+
+```sh
+./hivescope serve --profile "$HOME/hivescope-provider" --listen 192.168.1.20:4001 --upload-quota-mib 96
+```
+
+The quota applies to this dedicated provider store, its agreement and its
+enrolled uploader. Filesystem allocation, staging and metadata count toward
+the budget. The provider keeps a further 64 MiB of disk space free and accepts
+at most 64 retained upload requests. The host operator chooses the quota on
+each start. A zero or omitted quota enables reads and signed grant updates only.
+
+After the first read grant is confirmed, unlock the original owner's GNOME
+login keyring. Choose one regular file up to 64 MiB, including an empty file.
+This prototype prepares one immutable snapshot per owner profile.
+
+```sh
+./hivescope backup --profile "$HOME/hivescope-owner" --source lecture.wav --provider 192.168.1.20:4001
+```
+
+The owner encrypts the file and signs its encrypted catalog, which identifies
+the saved version and its object locator. The private `first-snapshot`
+directory in the owner profile holds the sealed bytes and upload manifest
+before any network request. `Snapshot stored.` means the owner verified
+and saved the provider's receipt for both items.
+
+If delivery or confirmation is interrupted, keep that directory and retry
+from the same profile. The saved request and ciphertext remain usable even
+if the source was edited or removed.
+
+```sh
+./hivescope backup --profile "$HOME/hivescope-owner" --provider 192.168.1.20:4001 --resume
+```
+
+Once confirmed, choose a new output filename in an existing private directory.
+The address supplied here is the provider endpoint the replacement will use.
+
+```sh
+mkdir -m 700 "$HOME/hivescope-recovery"
+./hivescope export-recovery --profile "$HOME/hivescope-owner" --provider 192.168.1.20:4001 \
+  --output "$HOME/hivescope-recovery/snapshot.hsrp"
+```
+
+Enter the package passphrase twice. Both prompts hide the input. Keep the
+255-byte HSRP file and its passphrase separately, accessible after device
+loss. On the replacement, `recover` authenticates the catalog, finds the
+object for that version and verifies the entire file before saving it to
+the chosen destination. [Run the recovery command](#run-the-recovery-command)
 
 ## Restore administrative access
 
@@ -219,7 +271,9 @@ computer will need that same endpoint recorded in its recovery package.
 Wait for `Provider ready.` and leave the command running while the replacement
 recovers the file. Press Ctrl+C to stop. The listener can release committed
 items to authorized readers and accept grant changes signed by the folder
-authority, including revocation. It refuses upload operations. If the keyring
+authority, including revocation. This default configuration refuses upload
+operations. To accept the enrolled uploader, choose a positive
+`--upload-quota-mib` as shown in the backup procedure. If the keyring
 is locked or unavailable, unlock it locally before restarting the command.
 
 ### Contents of the prepared profile
@@ -597,6 +651,14 @@ restarts the provider and runs `grant-read` again. Success requires confirmation
 of the original 198 bytes, the same local grant file and a single generation 1
 record at the provider.
 [First-grant trial](../../scripts/test-first-grant.py)
+
+The snapshot CLI trial selects a synthetic file of 4 MiB + 1 byte. It prepares
+the copy while the provider is offline, changes the source, then resumes the
+original request with uploads enabled. The owner and provider must retain the
+same manifest and signed receipt. After the provider restarts in recovery mode,
+a separate Linux account receives the encrypted package and passphrase. Its
+recovered file must match the observer's original reference byte for byte.
+[Snapshot CLI trial](../../scripts/test-snapshot-process.py)
 
 For administrative recovery, the multiblock case gives a fresh Linux account
 the encrypted authority backup, its passphrase, the separately confirmed

@@ -1,10 +1,10 @@
-<!-- docs-pair: upload-confirmation; revision: 4 -->
+<!-- docs-pair: upload-confirmation; revision: 5 -->
 
 [English](../en/upload-confirmation.md) | [Español](upload-confirmation.md) | [Índice](README.md)
 
 # ¿Cuándo puede Ana dar su copia por guardada?
 
-**Contrato propuesto para un archivo y un proveedor en la red local.** Ana envía
+**Confirmación de una copia en un proveedor de la red local.** Ana envía
 el objeto cifrado y su catálogo, también cifrado y firmado. Aunque la barra de
 progreso llegue al 100 %, la subida sigue **pendiente de confirmación** hasta que
 su equipo verifica y guarda el recibo del proveedor por ambos elementos. El recibo
@@ -12,6 +12,32 @@ deja constancia de lo que el proveedor aceptó en ese momento. Recuperar el arch
 en un equipo con un perfil limpio es otra prueba del hito 1. [Ejemplo de archivo y catálogo](file-catalog.md)
 
 ## Una solicitud para los dos elementos
+
+### Primera copia desde la CLI de Linux
+
+El propietario original emite el permiso de lectura y ejecuta `backup` con
+el perfil confirmado, un archivo regular y la dirección del proveedor en la LAN.
+El comando prepara una versión inmutable por perfil. Comprueba si el archivo
+abierto ha cambiado durante el cifrado y publica juntos el objeto cifrado,
+el catálogo cifrado y firmado y el manifiesto en `first-snapshot` antes de usar
+la red. El llavero desbloqueado del propietario guarda la clave de lectura de la
+carpeta y la semilla independiente de firma del catálogo, vinculadas al acuerdo.
+La ruta de origen y el nombre del archivo quedan fuera del manifiesto y de los
+metadatos locales en claro.
+El perfil conserva el SHA-256 del manifiesto para detectar, antes de reintentar,
+si se dañó el identificador de la solicitud. Si el proceso se detiene de golpe
+durante la preparación, puede quedar un directorio privado `.snapshot-build-*`
+con datos sin publicar. La subida solo utiliza `first-snapshot`.
+
+El proveedor elige un presupuesto de espacio físico con `serve --upload-quota-mib`.
+De forma predeterminada sirve solo la recuperación. Tras una interrupción,
+`backup --resume` usa la solicitud y los datos cifrados ya preparados, incluso
+si el archivo original ha desaparecido. La CLI confirma el almacenamiento tras
+guardar el recibo verificado. Con `export-recovery`, el propietario usa ese
+recibo, la credencial del primer lector y el catálogo autenticado para exportar
+el paquete HSRP protegido con contraseña a una ruta nueva. Para localizar y
+recuperar esa versión, el equipo de reemplazo necesita el paquete, su contraseña
+y acceso al proveedor.
 
 Antes del envío, el equipo de Ana guarda de forma duradera un identificador
 aleatorio nuevo de 16 bytes para la solicitud, la identidad del proveedor

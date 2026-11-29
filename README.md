@@ -1,4 +1,4 @@
-<!-- docs-pair: home; revision: 25 -->
+<!-- docs-pair: home; revision: 26 -->
 
 English | [Español](README.es.md)
 
@@ -11,7 +11,7 @@ world. If you need to protect a folder, run your own software or keep a server o
 for your community, the app will look for computers that can help. If you want to lend
 resources, you choose what to share, how much and when. The computers coordinate the work.
 
-**The desktop prototype recovers one encrypted file across a local network.**
+**The desktop prototype backs up and recovers one encrypted file across a local network.**
 On the owner's Linux computer, `hivescope init-owner` generates a public
 `enrollment.json` for the agreed dates and keeps the private keys in the GNOME
 login keyring. Send the provider a copy of this file over a trusted offline
@@ -35,11 +35,11 @@ has yet to acknowledge it. The authority backup gives you administrative control
 File recovery uses its own package and passphrase.
 [Restore administrative access and revoke a reader](docs/en/readiness.md#restore-administrative-access)
 
-Start or restart that provider with the same profile and its LAN address.
-This example uses `192.168.1.20:4001`.
+Start the provider with its LAN address and the physical space you choose to
+lend. This example allows a 96 MiB budget for the enrolled uploader.
 
 ```shell
-hivescope serve --profile "$HOME/hivescope-provider" --listen 192.168.1.20:4001
+hivescope serve --profile "$HOME/hivescope-provider" --listen 192.168.1.20:4001 --upload-quota-mib 96
 ```
 
 With the provider running, the original owner uses `hivescope grant-read` to
@@ -47,6 +47,19 @@ authorize the agreement's first recovery key. The command saves the signed
 permission in the owner profile before sending it. If the reply is lost,
 running it again sends the same permission.
 [Issue the first read grant](docs/en/readiness.md#issue-the-first-read-grant)
+
+On the owner's Linux computer, choose a regular file of up to 64 MiB for this
+profile's first snapshot. `backup` encrypts the file and its catalog locally.
+Once the provider's signed receipt has been saved, export the recovery package
+to a new file in a private directory. Enter its passphrase twice at the hidden prompts.
+
+```shell
+hivescope backup --profile "$HOME/hivescope-owner" --source lecture.wav --provider 192.168.1.20:4001
+hivescope export-recovery --profile "$HOME/hivescope-owner" --provider 192.168.1.20:4001 --output snapshot.hsrp
+```
+
+Keep the package and passphrase somewhere you can reach if the original device fails.
+[Back up, resume and export](docs/en/readiness.md#back-up-one-file-and-export-its-recovery-package)
 
 On the replacement computer, choose your recovery package and a new filename
 in an existing private folder.
@@ -62,11 +75,9 @@ command before it contacts the provider. An existing destination stays intact.
 After the provider confirms revocation and restarts, the old package receives
 zero bytes of either the catalog or the file.
 
-Recovery requires an encrypted snapshot and an active read grant for that
-package at the provider. The automated trial prepares a synthetic snapshot
-and uses two virtual LAN hosts on one Linux machine. A backup command and a
-trial on two physical computers are pending. Private computing and service
-hosting are future milestones.
+The automated trial compares the recovered bytes with an independent copy of
+a synthetic source file across a virtual LAN on one Linux machine. Trials on
+separate physical computers, private computing and service hosting are future milestones.
 [Enroll the owner and provider and recover a file](docs/en/readiness.md#enroll-a-folder-owner-on-linux) · [Project vision](docs/en/vision.md) · [Roadmap](docs/en/roadmap.md)
 
 ![A world map connects three scenes. A traveler opens a private folder on a phone, a creator works on a laptop and a volunteer offers resources from a desktop.](assets/story/worldwide-network.jpg)

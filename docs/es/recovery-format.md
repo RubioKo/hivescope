@@ -1,10 +1,10 @@
-<!-- docs-pair: recovery-format; revision: 7 -->
+<!-- docs-pair: recovery-format; revision: 8 -->
 
 [English](../en/recovery-format.md) | [Español](recovery-format.md) | [Índice](README.md)
 
 # Recuperar un archivo en un equipo de reemplazo
 
-**Propuesta de formato v1 para la prueba de escritorio en red local.** La computadora
+**Paquete de recuperación v1 que utiliza la CLI de escritorio.** La computadora
 original de Ana está apagada. Ana conserva su paquete de recuperación y su contraseña,
 y puede conectarse al proveedor que guardó su archivo cifrado. Con el paquete, el
 equipo nuevo identifica al proveedor, demuestra su derecho a leer y descifra el resultado

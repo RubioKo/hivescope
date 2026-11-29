@@ -1,4 +1,4 @@
-<!-- docs-pair: home; revision: 25 -->
+<!-- docs-pair: home; revision: 26 -->
 
 [English](README.md) | Español
 
@@ -12,7 +12,7 @@ tu propio software o mantener un servidor para tu comunidad, la aplicación busc
 equipos que puedan ayudarte. Si quieres prestar recursos, eliges qué compartes, cuánto
 y cuándo. Las máquinas se encargan de coordinarlo.
 
-**El prototipo de escritorio recupera un archivo cifrado a través de la red local.**
+**El prototipo de escritorio guarda y recupera una copia cifrada de un archivo en la red local.**
 En el equipo Linux del propietario, `hivescope init-owner` genera un archivo
 público `enrollment.json` con las fechas acordadas y conserva las claves
 privadas en el llavero de inicio de sesión de GNOME. Entrega al proveedor
@@ -37,11 +37,11 @@ aunque el proveedor todavía no lo haya confirmado. Esta copia permite administr
 ese acuerdo. La recuperación de archivos utiliza su propio paquete y contraseña.
 [Recuperar la administración y revocar un permiso](docs/es/readiness.md#recuperar-la-administración)
 
-Para iniciar o reiniciar ese proveedor, usa el mismo perfil y su dirección en
-la red local. El ejemplo usa `192.168.1.20:4001`.
+Inicia al proveedor con su dirección en la LAN y el espacio físico que elijas
+prestar. En este ejemplo, el dispositivo autorizado puede usar hasta 96 MiB.
 
 ```shell
-hivescope serve --profile "$HOME/hivescope-provider" --listen 192.168.1.20:4001
+hivescope serve --profile "$HOME/hivescope-provider" --listen 192.168.1.20:4001 --upload-quota-mib 96
 ```
 
 Con el proveedor en marcha, el propietario original usa `hivescope grant-read`
@@ -49,6 +49,20 @@ para autorizar la primera clave de recuperación del acuerdo. El comando guarda
 el permiso firmado en el perfil del propietario antes de enviarlo. Si se pierde
 la respuesta, al repetir el comando se reenvía el mismo permiso.
 [Emitir el primer permiso de lectura](docs/es/readiness.md#emitir-el-primer-permiso-de-lectura)
+
+En el equipo Linux del propietario, elige un archivo regular de hasta 64 MiB
+para la primera copia del perfil. `backup` cifra el archivo y su catálogo
+en tu equipo. Cuando se haya guardado el recibo firmado del proveedor,
+exporta el paquete de recuperación a un archivo nuevo en una carpeta privada.
+Introduce dos veces la contraseña. La terminal oculta lo que escribes.
+
+```shell
+hivescope backup --profile "$HOME/hivescope-owner" --source lecture.wav --provider 192.168.1.20:4001
+hivescope export-recovery --profile "$HOME/hivescope-owner" --provider 192.168.1.20:4001 --output snapshot.hsrp
+```
+
+Guarda el paquete y la contraseña de forma que puedas acceder a ambos si falla el equipo original.
+[Guardar, reanudar y exportar](docs/es/readiness.md#guardar-un-archivo-y-exportar-su-paquete-de-recuperación)
 
 En el equipo de reemplazo, elige tu paquete de recuperación y un nombre nuevo
 en una carpeta privada existente.
@@ -65,12 +79,10 @@ de destino ya existe, se conserva intacto. Cuando el proveedor confirma la
 revocación y se reinicia, el paquete antiguo recibe cero bytes tanto del
 catálogo como del archivo.
 
-Para recuperar el archivo, el proveedor debe tener la copia cifrada y un
-permiso de lectura vigente para ese paquete. El ensayo automatizado prepara
-una copia sintética y utiliza dos equipos virtuales conectados en una sola
-máquina Linux. Quedan pendientes el comando para hacer la copia de seguridad
-y el ensayo con dos computadoras físicas.
-El cómputo privado y el alojamiento de servicios son hitos posteriores.
+El ensayo automatizado compara los bytes recuperados con una copia independiente
+del archivo sintético original en una LAN virtual sobre una máquina Linux. Las pruebas
+con computadoras físicas distintas, el cómputo privado y el alojamiento de servicios
+son hitos posteriores.
 [Dar de alta al propietario y al proveedor y recuperar un archivo](docs/es/readiness.md#dar-de-alta-al-propietario-en-linux) · [Visión del proyecto](docs/es/vision.md) · [Hoja de ruta](docs/es/roadmap.md)
 
 ![Un mapa mundial conecta tres escenas. Una viajera abre una carpeta privada en su celular, otra persona trabaja en su portátil y una voluntaria ofrece recursos desde su computadora de escritorio.](assets/story/worldwide-network.jpg)

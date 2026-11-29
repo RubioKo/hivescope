@@ -10,7 +10,10 @@ Spanish guidance: [contribution guide](docs/es/contributing.md) and
 
 HiveScope has commands to enroll an owner and provider on Linux, confirm the
 provider's fingerprint, serve a prepared store and recover one file. The original
-owner profile can issue and retry the first signed read grant. The owner can
+owner profile can issue and retry the first signed read grant, back up one
+file and its encrypted catalog, resume the saved upload and export its recovery
+package. A provider accepts uploads when its operator starts it with a positive
+physical quota. The owner can
 export the authority under a separate passphrase, restore it to a new
 Linux profile and revoke the confirmed agreement's read grant. The administrative
 profile holds only the authority key. HiveScope has offline Go tests and a virtual LAN trial.

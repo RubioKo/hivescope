@@ -4,6 +4,7 @@ package storageformat
 
 import (
 	"crypto/cipher"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -23,6 +24,21 @@ func passwordExportGCM(passphrase, header []byte) (cipher.AEAD, error) {
 	key := argon2.IDKey(passphrase, header[5:21], 3, 64*1024, 4, 32)
 	defer clear(key)
 	return newGCM([32]byte(key))
+}
+
+func sealPasswordExport(magic string, payload, passphrase []byte) ([]byte, error) {
+	if len(passphrase) == 0 {
+		return nil, errors.New("encrypted export requires a nonempty passphrase")
+	}
+	header := make([]byte, exportHeaderSize, exportHeaderSize+len(payload)+16)
+	copy(header[:4], magic)
+	header[4] = 1
+	rand.Read(header[5:])
+	gcm, err := passwordExportGCM(passphrase, header)
+	if err != nil {
+		return nil, err
+	}
+	return gcm.Seal(header, header[21:], payload, header), nil
 }
 
 func openPasswordExport(src io.Reader, passphrase []byte, magic string, size int, authErr error) ([]byte, error) {

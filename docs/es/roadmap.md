@@ -1,4 +1,4 @@
-<!-- docs-pair: roadmap; revision: 13 -->
+<!-- docs-pair: roadmap; revision: 14 -->
 
 [English](../en/roadmap.md) | [Español](roadmap.md) | [Índice](README.md)
 
@@ -34,11 +34,13 @@ confirma el acuerdo con `hivescope confirm-owner` usando los términos originale
 y la huella del proveedor obtenida por un canal independiente. `hivescope serve`
 reabre ese almacén. `hivescope grant-read` emite el primer permiso de lectura desde
 el perfil original del propietario. Si se pierde la confirmación, puede reenviar
-el registro firmado que guardó. Cuando existe una copia con un permiso vigente, `hivescope recover`
-obtiene y verifica el archivo en el equipo de reemplazo. Los ensayos de red
-local se ejecutan sobre un mismo núcleo Linux e incluyen el reinicio del
-proveedor tras la revocación. Quedan pendientes el comando para hacer una copia
-de seguridad de un archivo del usuario y el ensayo con computadoras físicas distintas.
+el registro firmado que guardó. `backup` cifra el archivo elegido y su catálogo
+y obtiene un recibo firmado del proveedor que habilitó las subidas.
+`export-recovery` protege el paquete del lector con una contraseña. En el
+equipo de reemplazo, `recover` usa ese paquete para localizar mediante el
+catálogo la versión guardada y verificar su contenido. Los ensayos automatizados
+en una LAN virtual comprueban la recuperación tras un reinicio y la denegación
+tras la revocación. Queda pendiente el ensayo con computadoras físicas distintas.
 [Procedimiento y criterios de aceptación](readiness.md)
 
 Tras confirmar el acuerdo, `export-authority` y `restore-authority` permiten al

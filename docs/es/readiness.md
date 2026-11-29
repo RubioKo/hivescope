@@ -1,4 +1,4 @@
-<!-- docs-pair: readiness; revision: 30 -->
+<!-- docs-pair: readiness; revision: 31 -->
 
 [English](../en/readiness.md) | [Español](readiness.md) | [Índice](README.md)
 
@@ -153,9 +153,64 @@ conserva el perfil y repite el mismo comando. Es posible que el proveedor ya
 haya guardado el permiso. Puede confirmar un reintento idéntico. Si informa
 de un registro en conflicto o de una generación posterior, compara los
 registros firmados de ambas partes para reconciliar su estado. Este comando
-siempre utiliza la generación 1. Quedan pendientes crear la copia cifrada del
-archivo y exportar su paquete de lectura correspondiente (`HSRP`) desde la CLI.
+siempre utiliza la generación 1.
 [Formato del permiso y custodia de claves](identity-custody.md#emitir-el-primer-permiso-de-lectura-en-linux)
+
+## Guardar un archivo y exportar su paquete de recuperación
+
+En el equipo Linux del proveedor, abre el almacén registrado con una cuota de
+espacio físico. El ejemplo permite 96 MiB. Para modificar la cuota de un
+proveedor en marcha, detenlo y reinícialo con el mismo perfil.
+
+```sh
+./hivescope serve --profile "$HOME/hivescope-provider" --listen 192.168.1.20:4001 --upload-quota-mib 96
+```
+
+La cuota se aplica al almacén de este proveedor dedicado, a su acuerdo y al
+dispositivo autorizado para subir archivos. Incluye la asignación física del
+sistema de archivos, los datos temporales y los metadatos. El proveedor deja
+otros 64 MiB libres en disco y admite hasta 64 solicitudes de subida retenidas.
+El operador elige la cuota en cada arranque. Con cero o sin indicar la cuota,
+atiende lecturas y cambios de permiso firmados.
+
+Tras confirmar el primer permiso de lectura, desbloquea el llavero GNOME del
+propietario original. Elige un archivo regular de hasta 64 MiB. También se
+admiten archivos vacíos. El prototipo prepara una única copia inmutable por perfil.
+
+```sh
+./hivescope backup --profile "$HOME/hivescope-owner" --source lecture.wav --provider 192.168.1.20:4001
+```
+
+El propietario cifra el archivo y firma su catálogo cifrado, que identifica la
+versión guardada y el localizador del objeto. El directorio privado
+`first-snapshot` del perfil conserva los datos cifrados y el manifiesto de
+subida antes de cualquier solicitud de red. `Snapshot stored.` indica que el
+propietario verificó y guardó el recibo del proveedor para ambos elementos.
+
+Si se interrumpe el envío o su confirmación, conserva ese directorio y
+reintenta desde el mismo perfil. La solicitud y los datos cifrados guardados
+siguen disponibles aunque se haya editado o eliminado el archivo original.
+
+```sh
+./hivescope backup --profile "$HOME/hivescope-owner" --provider 192.168.1.20:4001 --resume
+```
+
+Con la copia confirmada, elige un nombre de salida nuevo en una carpeta
+privada existente. La dirección que indiques será la que use el equipo de
+reemplazo para conectarse al proveedor.
+
+```sh
+mkdir -m 700 "$HOME/hivescope-recovery"
+./hivescope export-recovery --profile "$HOME/hivescope-owner" --provider 192.168.1.20:4001 \
+  --output "$HOME/hivescope-recovery/snapshot.hsrp"
+```
+
+Introduce dos veces la contraseña del paquete. La terminal oculta ambas
+entradas. Guarda por separado el archivo HSRP de 255 bytes y su contraseña
+en lugares accesibles si pierdes tu equipo. En el equipo de reemplazo,
+`recover` autentica el catálogo, localiza el objeto de esa versión y verifica
+el archivo entero antes de guardarlo en el destino elegido.
+[Ejecutar el comando de recuperación](#ejecutar-el-comando-de-recuperación)
 
 ## Recuperar la administración
 
@@ -238,7 +293,9 @@ Espera el mensaje `Provider ready.` y deja el comando en ejecución mientras el
 otro equipo recupera el archivo. Pulsa Ctrl+C para detenerlo. El proveedor
 entrega los elementos confirmados a los lectores autorizados y acepta cambios
 de permiso firmados por la autoridad de la carpeta, incluida la revocación.
-Rechaza las operaciones de subida. Si el llavero se bloquea o deja de estar
+Esta configuración predeterminada rechaza las subidas. Para aceptar archivos
+del dispositivo autorizado, elige una cuota positiva con `--upload-quota-mib`
+como se indica en el procedimiento de copia. Si el llavero se bloquea o deja de estar
 disponible, desbloquéalo localmente antes de volver a ejecutar el comando.
 
 ### Qué contiene el perfil preparado
@@ -642,6 +699,15 @@ proveedor y vuelve a ejecutar `grant-read`. Para pasar, debe confirmarse el
 registro original de 198 bytes, conservarse el mismo archivo local y quedar un
 único registro de generación 1 en el proveedor.
 [Ensayo del primer permiso](../../scripts/test-first-grant.py)
+
+El ensayo de la CLI de copias elige un archivo sintético de 4 MiB + 1 byte.
+Prepara la copia con el proveedor desconectado, modifica el archivo original
+y reanuda la misma solicitud con las subidas habilitadas. El propietario y el
+proveedor deben conservar el mismo manifiesto y recibo firmado. Tras reiniciar
+al proveedor en modo de recuperación, otra cuenta Linux recibe el paquete
+cifrado y la contraseña. El archivo recuperado debe coincidir byte por byte
+con la referencia original del observador.
+[Ensayo de la CLI de copias](../../scripts/test-snapshot-process.py)
 
 Para comprobar la recuperación administrativa, el caso de varios bloques entrega
 a una cuenta Linux nueva la copia cifrada de la autoridad, su contraseña, el

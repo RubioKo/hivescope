@@ -46,7 +46,7 @@ trap cleanup EXIT
 
 # Use fresh credentials even between cases, without adding host accounts.
 first_uid=$((200000000 + $$ * 12))
-for ((uid = first_uid; uid < first_uid + 9; ++uid)); do
+for ((uid = first_uid; uid < first_uid + 10; ++uid)); do
   if (( uid == EUID )) || getent passwd "$uid" >/dev/null || getent group "$uid" >/dev/null; then
     echo "A trial credential is already assigned on this host." >&2
     exit 1
@@ -61,6 +61,7 @@ install -m 0444 scripts/test-serving-process.py "$work/test-serving-process.py"
 install -m 0444 scripts/test-owner-enrollment.py "$work/test-owner-enrollment.py"
 install -m 0444 scripts/test-authority-process.py "$work/test-authority-process.py"
 install -m 0444 scripts/test-first-grant.py "$work/test-first-grant.py"
+install -m 0444 scripts/test-snapshot-process.py "$work/test-snapshot-process.py"
 test_name=TestIsolatedRecoveryRole
 "$work/conformance.test" -test.list "^$test_name$" | grep -Fxq "$test_name"
 chmod 0711 "$work"
@@ -294,6 +295,46 @@ enrollment_phase() {
   keyring_command "$uid" "$gid" "$profile" python3 -I "$work/test-owner-enrollment.py" "$phase" "$work/hivescope-provider"
 }
 
+test_first_snapshot() {
+  local owner_uid=$1 owner_gid=$2 owner=$3 provider_uid=$4 provider_gid=$5 provider=$6
+  local password=$7 provider_password=$8 reader_uid=$((first_uid + 9)) reader="$work/snapshot-reader"
+  local trial="$work/test-snapshot-process.py" binary="$work/hivescope-provider" log="$work/snapshot-provider.log"
+  local reference="$work/snapshot-reference.bin" phrase
+  phrase=$(od -An -v -N32 -tx1 /dev/urandom | tr -d ' \n')
+  head -c 4194305 /dev/urandom >"$reference"
+  sudo -n install -d -m 0700 -o "$reader_uid" -g "$reader_uid" "$reader"
+  as_identity "$owner_uid" "$owner_gid" "$owner" sh -c 'cat >"synthetic recording.bin"' <"$reference"
+  as_identity "$provider_uid" "$provider_gid" "$provider" mkfifo -m 0600 snapshot.control
+  peer_namespace="$provider_namespace" keyring_command "$provider_uid" "$provider_gid" "$provider" \
+    python3 -I "$trial" provider "$binary" <<<"$provider_password" >"$log" 2>&1 &
+  provider_pid=$!
+  wait_for_line "$provider_pid" 'Snapshot grant provider ready.' "$log"
+  keyring_command "$owner_uid" "$owner_gid" "$owner" "$binary" grant-read --profile other-owner \
+    --provider 192.0.2.2:4001 <<<"$password" | grep -Fx 'Read grant confirmed.'
+  as_identity "$provider_uid" "$provider_gid" "$provider" timeout 5 sh -c 'echo offline >snapshot.control'
+  wait_for_line "$provider_pid" 'Snapshot provider offline.' "$log"
+  keyring_command "$owner_uid" "$owner_gid" "$owner" python3 -I "$trial" prepare "$binary" <<<"$password"
+  as_identity "$owner_uid" "$owner_gid" "$owner" cat other-owner/first-snapshot/manifest >"$work/snapshot.manifest"
+  as_identity "$provider_uid" "$provider_gid" "$provider" timeout 5 sh -c 'echo accept >snapshot.control'
+  wait_for_line "$provider_pid" 'Snapshot upload provider ready.' "$log"
+  printf '%s\n%s\n' "$password" "$phrase" |
+    keyring_command "$owner_uid" "$owner_gid" "$owner" python3 -I "$trial" finish "$binary"
+  as_identity "$owner_uid" "$owner_gid" "$owner" cat selected.hsrp |
+    as_identity "$reader_uid" "$reader_uid" "$reader" sh -c 'cat >selected.hsrp'
+  as_identity "$provider_uid" "$provider_gid" "$provider" timeout 5 sh -c 'echo restart >snapshot.control'
+  wait_for_line "$provider_pid" 'Snapshot read provider restarted.' "$log"
+  as_identity "$provider_uid" "$provider_gid" "$provider" cat committed.manifest | cmp -- "$work/snapshot.manifest" -
+  local fingerprint
+  read -r fingerprint _ < <(sha256sum "$work/snapshot.manifest")
+  as_identity "$owner_uid" "$owner_gid" "$owner" cat "other-owner/first-snapshot/$fingerprint.receipt" >"$work/snapshot.receipt"
+  as_identity "$provider_uid" "$provider_gid" "$provider" cat committed.receipt | cmp -- "$work/snapshot.receipt" -
+  as_identity "$reader_uid" "$reader_uid" "$reader" python3 -I "$trial" recover "$work/hivescope" <<<"$phrase"
+  compare_restored "$reader_uid" "$reader" "$reference" 'recovered version.bin'
+  as_identity "$provider_uid" "$provider_gid" "$provider" timeout 5 sh -c 'echo finish >snapshot.control'
+  finish_provider "$log"
+  echo 'First snapshot CLI passed: the independent reader located the saved version through its catalog and recovered all 4194305 original bytes after the source changed and the provider restarted.'
+}
+
 test_owner_enrollment() {
   local owner="$work/enrolling-owner" provider="$work/enrolling-provider"
   local owner_uid owner_gid provider_uid provider_gid password provider_password name
@@ -346,6 +387,7 @@ test_owner_enrollment() {
   as_identity "$provider_uid" "$provider_gid" "$provider" timeout 5 sh -c 'echo finish >grant.control'
   finish_provider "$log"
   echo 'First read grant CLI passed: the 198 bytes saved before delivery were confirmed unchanged at generation 1 after the lost reply and provider restart.'
+  test_first_snapshot "$owner_uid" "$owner_gid" "$owner" "$provider_uid" "$provider_gid" "$provider" "$password" "$provider_password"
 }
 
 test_owner_enrollment

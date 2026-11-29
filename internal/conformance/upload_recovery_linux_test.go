@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"net/netip"
 	"os"
@@ -103,5 +104,56 @@ func TestUploadAndRecoverBoundaryFiles(t *testing.T) {
 			requireFileBytes(t, destination, want)
 			t.Logf("confirmed and reopened: %d sealed object bytes, %d signed catalog bytes, original 132-byte receipt, %d restored plaintext bytes", len(object), len(catalog), len(want))
 		})
+	}
+}
+
+func TestPublishSnapshotResumesTheSavedPair(t *testing.T) {
+	trial := newPublicationTrial(t)
+	object, catalog := fiveByteSnapshot(t)
+	pending, charge := trial.reserve(t)
+	trial.stage(t, lan.UploadObject, object, lan.UploadObject, pending.Deadline)
+	trial.reopen(t)
+	publish := func(ctx context.Context, catalogBytes []byte, receiptDir string) error {
+		// No object bytes available to retransmit. A duplicate catalog PUT
+		// on an already committed request would also exceed the connection count.
+		return lan.PublishSnapshot(ctx, trial.reads.pkg.Endpoint, trial.agreement, trial.uploader,
+			trial.manifest, bytes.NewReader(nil), bytes.NewReader(catalogBytes), receiptDir)
+	}
+	first := t.TempDir()
+	trial.reads.session(t, "status, missing catalog and finalize", 3, func(ctx context.Context) error {
+		return publish(ctx, catalog, first)
+	})
+	fingerprint := sha256.Sum256(trial.manifest[:])
+	name := fmt.Sprintf("%x.receipt", fingerprint)
+	receipt, err := os.ReadFile(filepath.Join(first, name))
+	if err != nil || len(receipt) != 132 {
+		t.Fatal("missing saved receipt", err)
+	}
+	if err := grantstore.VerifyUploadReceipt([132]byte(receipt), trial.pin, fingerprint, trial.agreement.Expiry.Unix()); err != nil {
+		t.Fatal(err)
+	}
+	trial.reopen(t)
+	retry := t.TempDir()
+	trial.reads.session(t, "recover the committed receipt with status only", 1, func(ctx context.Context) error {
+		return publish(ctx, nil, retry)
+	})
+	requireFileBytes(t, filepath.Join(retry, name), receipt)
+	if count, used, err := trial.provider.UploadUsage(); err != nil || count != 1 || used != charge {
+		t.Fatalf("duplicate reservation or charge: count=%d, used=%d, err=%v", count, used, err)
+	}
+
+	if err := os.Remove(filepath.Join(trial.dir, "item-1-2")); err != nil {
+		t.Fatal(err)
+	}
+	trial.reopen(t)
+	unavailable := t.TempDir()
+	trial.reads.session(t, "historical receipt for a damaged pair", 1, func(ctx context.Context) error {
+		if err := publish(ctx, nil, unavailable); !errors.Is(err, grantstore.ErrPublicationUnavailable) {
+			return fmt.Errorf("expected committed pair to be unavailable, got %v", err)
+		}
+		return nil
+	})
+	if _, err := os.Stat(filepath.Join(unavailable, name)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("unavailable snapshot should not produce a new confirmation")
 	}
 }

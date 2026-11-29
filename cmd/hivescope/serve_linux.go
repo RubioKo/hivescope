@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/RubioKo/hivescope/internal/grantstore"
 	"github.com/RubioKo/hivescope/internal/lan"
 	"golang.org/x/sys/unix"
 )
@@ -83,7 +84,7 @@ func profileDirectoryName(dir *os.File) (string, error) {
 	return path, nil
 }
 
-func servePrepared(path string, endpoint netip.AddrPort, out io.Writer) (err error) {
+func servePrepared(path string, endpoint netip.AddrPort, quotaBytes uint64, out io.Writer) (err error) {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	dir, profile, err := openProfile(path)
@@ -102,7 +103,16 @@ func servePrepared(path string, endpoint netip.AddrPort, out io.Writer) (err err
 		return err
 	}
 	storePath := filepath.Join(profilePath, "store")
-	provider, err := lan.OpenRecoveryProvider(storePath, profile.storeID, profile.agreement, profile.uploader)
+	var provider *lan.ReadProvider
+	if quotaBytes == 0 {
+		provider, err = lan.OpenRecoveryProvider(storePath, profile.storeID, profile.agreement, profile.uploader)
+	} else {
+		limits := grantstore.UploadLimits{
+			HostBytes: quotaBytes, AgreementBytes: quotaBytes, RequesterBytes: quotaBytes,
+			FreeMargin: 64 << 20, MaxRequests: 64,
+		}
+		provider, err = lan.OpenUploadProvider(storePath, profile.storeID, profile.agreement, profile.uploader, limits)
+	}
 	if err != nil {
 		return errors.New("cannot reopen the prepared store; check its enrollment, grant state and exclusive access")
 	}
