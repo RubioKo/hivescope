@@ -1,4 +1,4 @@
-<!-- docs-pair: home; revision: 24 -->
+<!-- docs-pair: home; revision: 25 -->
 
 English | [Español](README.es.md)
 
@@ -41,6 +41,12 @@ This example uses `192.168.1.20:4001`.
 ```shell
 hivescope serve --profile "$HOME/hivescope-provider" --listen 192.168.1.20:4001
 ```
+
+With the provider running, the original owner uses `hivescope grant-read` to
+authorize the agreement's first recovery key. The command saves the signed
+permission in the owner profile before sending it. If the reply is lost,
+running it again sends the same permission.
+[Issue the first read grant](docs/en/readiness.md#issue-the-first-read-grant)
 
 On the replacement computer, choose your recovery package and a new filename
 in an existing private folder.

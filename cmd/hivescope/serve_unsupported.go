@@ -29,6 +29,7 @@ func confirmOwner(string, string, [32]byte) error {
 
 var errNoAuthorityVault = errors.New("authority administration requires a Linux build with cgo and the GNOME login keyring")
 
+func grantRead(string, netip.AddrPort) error                    { return errNoAuthorityVault }
 func exportAuthority(string, string) error                      { return errNoAuthorityVault }
 func restoreAuthority(string, string, string) error             { return errNoAuthorityVault }
 func revokeAccess(string, netip.AddrPort, string, string) error { return errNoAuthorityVault }

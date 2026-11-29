@@ -41,14 +41,17 @@ func revokeAccess(profilePath string, endpoint netip.AddrPort, ownerRecordPath, 
 	if err != nil {
 		return err
 	}
-	return revokeWithEvidence(ctx, dir, p, ownerRecordPath, providerRecordPath, withRestoredAuthority,
-		func(ctx context.Context, pin [32]byte, record []byte) ([32]byte, error) {
-			device, _, err := crypto.GenerateEd25519Key(rand.Reader)
-			if err != nil {
-				return [32]byte{}, err
-			}
-			return lan.SubmitGrantUpdate(ctx, endpoint, pin, device, record)
-		})
+	return revokeWithEvidence(ctx, dir, p, ownerRecordPath, providerRecordPath, withRestoredAuthority, deliverGrant(endpoint))
+}
+
+func deliverGrant(endpoint netip.AddrPort) func(context.Context, [32]byte, []byte) ([32]byte, error) {
+	return func(ctx context.Context, pin [32]byte, record []byte) ([32]byte, error) {
+		device, _, err := crypto.GenerateEd25519Key(rand.Reader)
+		if err != nil {
+			return [32]byte{}, err
+		}
+		return lan.SubmitGrantUpdate(ctx, endpoint, pin, device, record)
+	}
 }
 
 type grantEvidence struct {
@@ -60,22 +63,8 @@ type grantEvidence struct {
 // Local evidence is optional, but any existing record must be a privately
 // held revocation for this agreement. The operator-supplied files are public.
 func readGrantEvidence(a lan.CatalogAgreement, dirfd int, name string, local bool) (grantEvidence, error) {
-	fd, err := unix.Openat(dirfd, name, packageReadFlags|unix.O_NOFOLLOW, 0)
-	if local && errors.Is(err, unix.ENOENT) {
-		return grantEvidence{}, nil
-	}
-	if err != nil {
-		return grantEvidence{}, err
-	}
-	f := os.NewFile(uintptr(fd), "signed grant")
-	defer f.Close()
-	var st unix.Stat_t
-	if unix.Fstat(fd, &st) != nil || st.Mode&unix.S_IFMT != unix.S_IFREG ||
-		(local && (st.Uid != uint32(os.Geteuid()) || st.Mode&0077 != 0 || st.Nlink != 1)) {
-		return grantEvidence{}, errors.New("invalid signed grant file")
-	}
-	record, err := io.ReadAll(io.LimitReader(f, lan.SignedGrantSize+1))
-	if err != nil {
+	record, err := readSignedGrantFile(dirfd, name, local)
+	if err != nil || record == nil {
 		return grantEvidence{}, err
 	}
 	generation, revoked, err := a.InspectGrant(record)
@@ -86,6 +75,28 @@ func readGrantEvidence(a lan.CatalogAgreement, dirfd int, name string, local boo
 		return grantEvidence{}, errors.New("invalid saved revocation")
 	}
 	return grantEvidence{record, generation, revoked}, nil
+}
+
+func readSignedGrantFile(dirfd int, name string, local bool) ([]byte, error) {
+	fd, err := unix.Openat(dirfd, name, packageReadFlags|unix.O_NOFOLLOW, 0)
+	if local && errors.Is(err, unix.ENOENT) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	f := os.NewFile(uintptr(fd), "signed grant")
+	defer f.Close()
+	var st unix.Stat_t
+	if unix.Fstat(fd, &st) != nil || st.Mode&unix.S_IFMT != unix.S_IFREG ||
+		(local && (st.Uid != uint32(os.Geteuid()) || st.Mode&0077 != 0 || st.Nlink != 1)) {
+		return nil, errors.New("invalid signed grant file")
+	}
+	record, err := io.ReadAll(io.LimitReader(f, lan.SignedGrantSize+1))
+	if err != nil || len(record) != lan.SignedGrantSize {
+		return nil, errors.New("could not read the complete signed grant")
+	}
+	return record, nil
 }
 
 func newestEvidence(records ...grantEvidence) (grantEvidence, error) {

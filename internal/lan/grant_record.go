@@ -77,10 +77,38 @@ func (a CatalogAgreement) verifyGrant(raw []byte) (signedGrant, error) {
 // The owner retains these exact signed bytes before submitting or retrying.
 func (a CatalogAgreement) SignRevocation(generation uint64, authoritySeed [ed25519.SeedSize]byte) ([]byte, error) {
 	defer clear(authoritySeed[:])
-	key := ed25519.NewKeyFromSeed(authoritySeed[:])
+	return a.signGrant(generation, [32]byte{}, authoritySeed[:])
+}
+
+// SignFirstReadGrant gives the independent recovery key agreement-wide read
+// access at generation one. Later grants and revocations supersede it.
+func (a CatalogAgreement) SignFirstReadGrant(recoveryKey [32]byte, authoritySeed [ed25519.SeedSize]byte) ([]byte, error) {
+	defer clear(authoritySeed[:])
+	if recoveryKey == a.AuthorityKey || recoveryKey == a.ProviderKey || !storageformat.ValidEd25519Key(recoveryKey[:]) {
+		return nil, errors.New("a first read grant requires an independent recovery public key")
+	}
+	return a.signGrant(1, recoveryKey, authoritySeed[:])
+}
+
+// VerifyFirstReadGrant checks that the saved bytes still authorize exactly
+// the expected reader and agreement before the owner resends them.
+func (a CatalogAgreement) VerifyFirstReadGrant(raw []byte, recoveryKey [32]byte) error {
+	grant, err := a.verifyGrant(raw)
+	if err != nil {
+		return err
+	}
+	if grant.generation != 1 || grant.key == [32]byte{} || grant.key != recoveryKey ||
+		grant.key == a.AuthorityKey || grant.key == a.ProviderKey {
+		return errors.New("saved record is not the first read grant for this recovery key")
+	}
+	return nil
+}
+
+func (a CatalogAgreement) signGrant(generation uint64, recoveryKey [32]byte, authoritySeed []byte) ([]byte, error) {
+	key := ed25519.NewKeyFromSeed(authoritySeed)
 	defer clear(key)
 	if generation == 0 || a.AuthorityKey != [32]byte(key[ed25519.SeedSize:]) {
-		return nil, errors.New("revocation requires the enrolled authority and a positive generation")
+		return nil, errors.New("grant requires the enrolled authority and a positive generation")
 	}
 	var record [grantRecordSize]byte
 	copy(record[:28], grantDomain)
@@ -88,7 +116,11 @@ func (a CatalogAgreement) SignRevocation(generation uint64, authoritySeed [ed255
 	copy(record[60:76], a.FolderID[:])
 	copy(record[76:92], a.AgreementID[:])
 	binary.BigEndian.PutUint64(record[92:100], generation)
-	record[100], record[101] = 2, 1 // revoked, agreement read scope
+	record[100], record[101] = 1, 1 // active, agreement read scope
+	if recoveryKey == [32]byte{} {
+		record[100] = 2 // revoked
+	}
+	copy(record[102:134], recoveryKey[:])
 	copy(record[134:], ed25519.Sign(key, record[:134]))
 	return record[:], nil
 }

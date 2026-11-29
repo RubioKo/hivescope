@@ -1,4 +1,4 @@
-<!-- docs-pair: roadmap; revision: 12 -->
+<!-- docs-pair: roadmap; revision: 13 -->
 
 [English](../en/roadmap.md) | [Español](roadmap.md) | [Índice](README.md)
 
@@ -32,7 +32,9 @@ Linux del propietario. `hivescope init-provider` da de alta un almacén Linux va
 y guarda la clave del proveedor en su llavero de inicio de sesión. El propietario
 confirma el acuerdo con `hivescope confirm-owner` usando los términos originales
 y la huella del proveedor obtenida por un canal independiente. `hivescope serve`
-reabre ese almacén. Cuando existe una copia con un permiso vigente, `hivescope recover`
+reabre ese almacén. `hivescope grant-read` emite el primer permiso de lectura desde
+el perfil original del propietario. Si se pierde la confirmación, puede reenviar
+el registro firmado que guardó. Cuando existe una copia con un permiso vigente, `hivescope recover`
 obtiene y verifica el archivo en el equipo de reemplazo. Los ensayos de red
 local se ejecutan sobre un mismo núcleo Linux e incluyen el reinicio del
 proveedor tras la revocación. Quedan pendientes el comando para hacer una copia

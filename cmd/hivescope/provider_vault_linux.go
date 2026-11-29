@@ -12,8 +12,8 @@ package main
 #include <stdlib.h>
 #include <string.h>
 
-typedef enum { VAULT_CHECK, VAULT_LOAD, VAULT_CREATE } VaultAction;
-typedef enum { VAULT_UNAVAILABLE, VAULT_OK, VAULT_WRITE_UNCERTAIN } VaultResult;
+typedef enum { VAULT_CHECK, VAULT_LOAD, VAULT_CREATE, VAULT_FIND } VaultAction;
+typedef enum { VAULT_UNAVAILABLE, VAULT_OK, VAULT_WRITE_UNCERTAIN, VAULT_MISSING } VaultResult;
 
 static VaultResult access_vault(const gchar *attribute, const gchar *selector, const gchar *label,
                                 unsigned char *encoded, gsize length, VaultAction action,
@@ -29,8 +29,8 @@ static VaultResult access_vault(const gchar *attribute, const gchar *selector, c
 	SecretValue *value = NULL;
 	GHashTable *attributes = NULL;
 	GError *search_error = NULL;
-	GDBusConnection *restore_bus = NULL;
-	const char *restore_name = "org.hivescope.RestoreAuthority";
+	GDBusConnection *create_bus = NULL;
+	const char *create_name = NULL;
 	VaultResult result = VAULT_UNAVAILABLE;
 	// Some libsecret versions allow an environment override of the bus name.
 	if (service == NULL || g_strcmp0(g_dbus_proxy_get_name(G_DBUS_PROXY(service)), "org.freedesktop.secrets") != 0)
@@ -43,10 +43,14 @@ static VaultResult access_vault(const gchar *attribute, const gchar *selector, c
 
 	// Two destinations can share this keyring despite having different
 	// parent directory locks. Serialize search + create on the keyring's bus.
-	if (action == VAULT_CREATE && g_str_equal(attribute, "restored-authority")) {
+	if (g_str_equal(attribute, "restored-authority"))
+		create_name = "org.hivescope.RestoreAuthority";
+	else if (g_str_equal(attribute, "first-reader"))
+		create_name = "org.hivescope.FirstReader";
+	if (action == VAULT_CREATE && create_name != NULL) {
 		GDBusConnection *bus = g_dbus_proxy_get_connection(G_DBUS_PROXY(service));
 		GVariant *reply = g_dbus_connection_call_sync(bus, "org.freedesktop.DBus", "/org/freedesktop/DBus",
-			"org.freedesktop.DBus", "RequestName", g_variant_new("(su)", restore_name,
+			"org.freedesktop.DBus", "RequestName", g_variant_new("(su)", create_name,
 				(guint32)G_BUS_NAME_OWNER_FLAGS_DO_NOT_QUEUE), G_VARIANT_TYPE("(u)"),
 			G_DBUS_CALL_FLAGS_NONE, -1, cancel, NULL);
 		if (reply == NULL)
@@ -56,7 +60,7 @@ static VaultResult access_vault(const gchar *attribute, const gchar *selector, c
 		g_variant_unref(reply);
 		if (status != 1) // DBUS_REQUEST_NAME_REPLY_PRIMARY_OWNER
 			goto out;
-		restore_bus = bus;
+		create_bus = bus;
 	}
 
 	attributes = g_hash_table_new(g_str_hash, g_str_equal);
@@ -67,6 +71,10 @@ static VaultResult access_vault(const gchar *attribute, const gchar *selector, c
 	items = secret_collection_search_sync(login, NULL, attributes, SECRET_SEARCH_ALL, cancel, &search_error);
 	if (search_error != NULL)
 		goto out;
+	if (action == VAULT_FIND && items == NULL) {
+		result = VAULT_MISSING;
+		goto out;
+	}
 	if (action == VAULT_CREATE) {
 		if (items != NULL || g_cancellable_is_cancelled(cancel))
 			goto out;
@@ -97,9 +105,9 @@ static VaultResult access_vault(const gchar *attribute, const gchar *selector, c
 		}
 	}
 out:
-	if (restore_bus != NULL) {
-		GVariant *reply = g_dbus_connection_call_sync(restore_bus, "org.freedesktop.DBus", "/org/freedesktop/DBus",
-			"org.freedesktop.DBus", "ReleaseName", g_variant_new("(s)", restore_name), G_VARIANT_TYPE("(u)"),
+	if (create_bus != NULL) {
+		GVariant *reply = g_dbus_connection_call_sync(create_bus, "org.freedesktop.DBus", "/org/freedesktop/DBus",
+			"org.freedesktop.DBus", "ReleaseName", g_variant_new("(s)", create_name), G_VARIANT_TYPE("(u)"),
 			G_DBUS_CALL_FLAGS_NONE, -1, NULL, NULL);
 		g_clear_pointer(&reply, g_variant_unref);
 	}
@@ -145,6 +153,7 @@ import (
 const (
 	vaultCheck  = C.VAULT_CHECK
 	vaultLoad   = C.VAULT_LOAD
+	vaultFind   = C.VAULT_FIND
 	vaultCreate = C.VAULT_CREATE
 )
 
@@ -173,6 +182,7 @@ func checkProviderVault(ctx context.Context, pin [32]byte) error {
 }
 
 var errVaultWriteUncertain = errors.New("could not confirm the keyring write")
+var errVaultMissing = errors.New("keyring item is missing")
 
 // The caller owns seed. Once creation has been attempted it must retain the
 // matching public enrollment even if the write or its read-back loses a reply.
@@ -229,6 +239,9 @@ func accessVault(ctx context.Context, item keyringItem, encoded []byte, action C
 	}
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if result == C.VAULT_MISSING {
+		return errVaultMissing
 	}
 	if result != C.VAULT_OK {
 		return item.unavailable

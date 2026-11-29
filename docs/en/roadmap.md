@@ -1,4 +1,4 @@
-<!-- docs-pair: roadmap; revision: 12 -->
+<!-- docs-pair: roadmap; revision: 13 -->
 
 [English](roadmap.md) | [Español](../es/roadmap.md) | [Index](README.md)
 
@@ -28,7 +28,9 @@ limits, keys and nonces, recovery package and durable revocation.
 `hivescope init-provider` enrolls an empty Linux store and saves the provider's
 identity in its login keyring. The owner confirms that agreement with
 `hivescope confirm-owner` using the original terms and a provider fingerprint
-obtained over an independent channel. `hivescope serve` reopens the store. Once a
+obtained over an independent channel. `hivescope serve` reopens the store.
+`hivescope grant-read` issues the first read grant from the original owner
+profile and can resend its saved signed record if confirmation is lost. Once a
 snapshot and its grant exist, `hivescope recover` fetches and verifies the
 file on the replacement computer. Automated LAN trials run on one Linux
 kernel and exercise a restart after revocation. The command to back up a

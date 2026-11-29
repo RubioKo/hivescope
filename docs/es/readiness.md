@@ -1,4 +1,4 @@
-<!-- docs-pair: readiness; revision: 29 -->
+<!-- docs-pair: readiness; revision: 30 -->
 
 [English](../en/readiness.md) | [Español](readiness.md) | [Índice](README.md)
 
@@ -128,6 +128,35 @@ la identidad del proveedor para el trabajo posterior. Emitir un permiso de
 lectura, exportar la copia de la autoridad (`HSAB`) y guardar un archivo del
 usuario son operaciones independientes del alta.
 
+## Emitir el primer permiso de lectura
+
+Inicia `hivescope serve` en el equipo del proveedor confirmado. En el equipo
+Linux del propietario original, desbloquea el llavero de inicio de sesión de
+GNOME. Usa el perfil que contiene los archivos `owner.json` y `confirmed.json`
+del acuerdo y la dirección del proveedor en la red local.
+
+```sh
+./hivescope grant-read --profile "$HOME/hivescope-owner" --provider 192.168.1.20:4001
+```
+
+El comando crea una clave de firma de recuperación en el llavero del
+propietario. La autoridad de la carpeta firma el permiso de generación 1 que
+autoriza a esa clave a leer el catálogo y los objetos cifrados confirmados del
+acuerdo. Antes de abrir una conexión, HiveScope guarda el registro firmado en
+`$HOME/hivescope-owner/first-read.grant`. Conserva ese archivo como constancia
+del permiso emitido. Contiene la clave pública y la firma de la autoridad. La
+semilla de recuperación queda en el llavero.
+
+`Read grant confirmed.` indica que el proveedor verificado confirmó el SHA-256
+de esos 198 bytes exactos. Si la conexión se corta antes de la confirmación,
+conserva el perfil y repite el mismo comando. Es posible que el proveedor ya
+haya guardado el permiso. Puede confirmar un reintento idéntico. Si informa
+de un registro en conflicto o de una generación posterior, compara los
+registros firmados de ambas partes para reconciliar su estado. Este comando
+siempre utiliza la generación 1. Quedan pendientes crear la copia cifrada del
+archivo y exportar su paquete de lectura correspondiente (`HSRP`) desde la CLI.
+[Formato del permiso y custodia de claves](identity-custody.md#emitir-el-primer-permiso-de-lectura-en-linux)
+
 ## Recuperar la administración
 
 Tras confirmar el acuerdo, elige un nombre de archivo nuevo en un directorio
@@ -175,10 +204,10 @@ contener el permiso anterior. El operador debe abrir el almacén con los
 datos de su alta original y entregar el registro firmado que devuelve
 `Store.PendingRevocation()`. Si se produce un error, debe reconciliar el
 almacén antes de continuar. Un punto de control o un resumen por sí solos
-carecen de la firma. Un acuerdo
-recién dado de alta todavía carece de permisos. Para emitir el permiso inicial
-y exportar el registro del proveedor aún se necesitan herramientas ajenas a la
-CLI de usuario. [Extracción del registro en el ensayo](../../scripts/test-authority-process.py)
+carecen de la firma. Si el propietario solo ha emitido el permiso inicial con
+`grant-read`, su último registro es `first-read.grant`. Para exportar el
+registro del proveedor aún se necesitan herramientas ajenas a la CLI de usuario.
+[Extracción del registro en el ensayo](../../scripts/test-authority-process.py)
 
 Inicia al proveedor del acuerdo. Guarda los dos registros en los archivos
 indicados y, desde el perfil restaurado, utiliza la dirección del proveedor en la LAN.
@@ -603,6 +632,16 @@ un dígito de la huella, usa la identidad de un segundo proveedor y altera
 el vencimiento. Cada caso debe dejar el acuerdo pendiente. La respuesta
 correcta debe confirmarlo, un reintento idéntico debe conservar el registro y
 un proveedor distinto debe recibir un rechazo si intenta sustituir al primero.
+
+El ensayo del primer permiso ejecuta al propietario y al proveedor en cuentas
+Linux separadas, con llaveros independientes. Comprueba que `first-read.grant`
+ya está en disco antes de que el propietario se autentique con el proveedor.
+Una vez que el proveedor guarda la generación 1, un intermediario de prueba
+corta la conexión antes de que llegue la confirmación. El ensayo reinicia al
+proveedor y vuelve a ejecutar `grant-read`. Para pasar, debe confirmarse el
+registro original de 198 bytes, conservarse el mismo archivo local y quedar un
+único registro de generación 1 en el proveedor.
+[Ensayo del primer permiso](../../scripts/test-first-grant.py)
 
 Para comprobar la recuperación administrativa, el caso de varios bloques entrega
 a una cuenta Linux nueva la copia cifrada de la autoridad, su contraseña, el

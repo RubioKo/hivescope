@@ -36,6 +36,54 @@ func grantTestRecord(a CatalogAgreement, key [32]byte, gen uint64, authority ed2
 	return append(record, ed25519.Sign(authority, record)...)
 }
 
+func TestFirstReadGrantSignsTheIndependentReaderAndConfirmedScope(t *testing.T) {
+	provider, _ := grantTestKey(t)
+	authority, signer := grantTestKey(t)
+	reader, otherSigner := grantTestKey(t)
+	a := CatalogAgreement{ProviderKey: provider, AuthorityKey: authority, FolderID: [16]byte{1}, AgreementID: [16]byte{2}}
+	seed := [ed25519.SeedSize]byte(signer.Seed())
+	signed, err := a.SignFirstReadGrant(reader, seed)
+	if err != nil || !bytes.Equal(signed, grantTestRecord(a, reader, 1, signer)) {
+		t.Fatalf("first grant differs from the independent v1 encoding: %v", err)
+	}
+	if err := a.VerifyFirstReadGrant(signed, reader); err != nil {
+		t.Fatal(err)
+	}
+	if raw, err := a.SignFirstReadGrant(reader, [ed25519.SeedSize]byte(otherSigner.Seed())); err == nil || raw != nil {
+		t.Fatal("another authority signed the grant")
+	}
+	for _, invalid := range [][32]byte{{}, {1}, provider, authority} {
+		if raw, err := a.SignFirstReadGrant(invalid, seed); err == nil || raw != nil {
+			t.Fatal("issued a first grant for a reserved or invalid reader key")
+		}
+		if err := a.VerifyFirstReadGrant(grantTestRecord(a, invalid, 1, signer), invalid); err == nil {
+			t.Fatal("accepted a saved grant for a reserved or invalid reader key")
+		}
+	}
+	otherReader, _ := grantTestKey(t)
+	otherScope := a
+	otherScope.AgreementID[0]++
+	altered := bytes.Clone(signed)
+	altered[len(altered)-1] ^= 1
+	for _, tc := range []struct {
+		name string
+		raw  []byte
+	}{
+		{"different reader", grantTestRecord(a, otherReader, 1, signer)},
+		{"different agreement", grantTestRecord(otherScope, reader, 1, signer)},
+		{"later active grant", grantTestRecord(a, reader, 2, signer)},
+		{"revocation", grantTestRecord(a, [32]byte{}, 1, signer)},
+		{"altered signature", altered},
+		{"truncated", signed[:len(signed)-1]},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := a.VerifyFirstReadGrant(tc.raw, reader); err == nil {
+				t.Fatal("unexpectedly accepted saved record for retry")
+			}
+		})
+	}
+}
+
 func TestCatalogReadWindow(t *testing.T) {
 	start := time.Unix(2_000_000_000, 0)
 	a := CatalogAgreement{Start: start, Expiry: start.Add(time.Hour)}
