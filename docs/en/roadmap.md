@@ -1,4 +1,4 @@
-<!-- docs-pair: roadmap; revision: 7 -->
+<!-- docs-pair: roadmap; revision: 8 -->
 
 [English](roadmap.md) | [Español](../es/roadmap.md) | [Index](README.md)
 
@@ -23,9 +23,10 @@ design and observable pass criteria. [Offer my computer](resource-offers.md) · 
 
 Start with a desktop CLI, one synthetic file, one storage provider on a LAN and
 a clean replacement device. The design specifies the wire protocol, resource
-limits, keys and nonces, recovery package and durable revocation. The first
-Go tests reproduce the offline reference bytes. Storage and recovery on the
-LAN remain to be demonstrated. [Trial procedure and acceptance record](readiness.md)
+limits, keys and nonces, recovery package and durable revocation. The recovery
+command fetches a verified file from a prepared provider. Automated tests cover
+a virtual LAN and a provider restart after revocation. A trial with separate
+physical computers is pending. [Trial procedure and acceptance record](readiness.md)
 
 **Acceptance.** Turn off the original device. Using the saved recovery package,
 its password and a reachable provider, recover the file byte for byte. Revoke

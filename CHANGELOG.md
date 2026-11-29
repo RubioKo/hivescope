@@ -7,9 +7,14 @@
 - Added an optional ECC guide and original assistant instructions.
 - Adapted the animated banners for the storage project, retaining MIT attribution.
 - Added documentation checks; no storage or AI software is released.
+- Added the `hivescope recover` desktop command to restore one encrypted snapshot
+  from an enrolled LAN provider to a new local file using a hidden passphrase prompt.
 
 - Se definieron el diseño y la hoja de ruta de la red comunitaria P2P HiveScope.
 - Se añadieron documentación y reglas de contribución equivalentes en inglés y español.
 - Se incorporaron una guía opcional de ECC e instrucciones originales para asistentes.
 - Se adaptaron los banners animados al proyecto de almacenamiento, conservando su atribución MIT.
 - Se añadieron comprobaciones documentales; no se publica software de almacenamiento ni IA.
+- Se añadió el comando de escritorio `hivescope recover` para recuperar una copia
+  cifrada desde un proveedor registrado en la LAN y guardarla en un archivo nuevo.
+  La contraseña se introduce en una terminal con el eco desactivado.

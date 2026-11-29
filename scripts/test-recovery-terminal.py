@@ -1,0 +1,109 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""Exercise the built recovery command on a Linux terminal with synthetic inputs."""
+
+import fcntl
+import os
+from pathlib import Path
+import select
+import signal
+import subprocess
+import sys
+import termios
+import time
+
+
+def run_at_terminal(binary, destination, passphrase, *, package="snapshot.hsrp", interrupt=None):
+    master, terminal = os.openpty()
+    before = termios.tcgetattr(terminal)
+    output = bytearray()
+    deadline = time.monotonic() + 15
+
+    def collect(wait):
+        if time.monotonic() >= deadline or len(output) > 65536:
+            raise RuntimeError("the recovery command exceeded the terminal trial limit")
+        if select.select([master], [], [], wait)[0]:
+            output.extend(os.read(master, 4096))
+            return True
+        return False
+
+    try:
+        command = [binary, "recover", "--package", package, "--destination", str(destination)]
+        with subprocess.Popen(
+            command, stdin=terminal, stdout=terminal, stderr=terminal,
+            start_new_session=True, preexec_fn=lambda: fcntl.ioctl(0, termios.TIOCSCTTY, 0),
+        ) as child:
+            try:
+                while b"Recovery passphrase: " not in output:
+                    if child.poll() is not None:
+                        raise RuntimeError("recovery exited before the passphrase prompt")
+                    collect(0.05)
+                if not before[3] & termios.ECHO or termios.tcgetattr(terminal)[3] & termios.ECHO:
+                    raise RuntimeError("the hidden prompt did not disable terminal echo")
+                if interrupt == "signal":
+                    child.send_signal(signal.SIGINT)
+                else:
+                    os.write(master, b"\x03" if interrupt == "key" else passphrase + b"\n")
+                while child.poll() is None:
+                    collect(0.05)
+                while collect(0):
+                    pass
+            finally:
+                if child.poll() is None:
+                    child.kill()
+            if termios.tcgetattr(terminal) != before:
+                raise RuntimeError("the recovery command did not restore the terminal")
+            if passphrase in output:
+                raise RuntimeError("the recovery command exposed the passphrase")
+            return child.returncode, b"File recovered." in output
+    finally:
+        os.close(master)
+        os.close(terminal)
+
+
+def main():
+    binary = sys.argv[1]
+    passphrase = sys.stdin.buffer.readline().removesuffix(b"\n")
+    if not passphrase:
+        raise RuntimeError("missing synthetic passphrase")
+    destination = Path("selected file.bin")
+    fifo = Path("package.fifo")
+    os.mkfifo(fifo, 0o600)
+    invalid = subprocess.run(
+        [binary, "recover", "--package", str(fifo), "--destination", str(destination)],
+        stdin=subprocess.DEVNULL, capture_output=True, timeout=3,
+    )
+    if invalid.returncode == 0 or b"Recovery passphrase: " in invalid.stderr or destination.exists():
+        raise RuntimeError("a FIFO was accepted as a recovery package")
+    fifo.unlink()
+    initial_files = set(Path(".").iterdir())
+
+    redirected = subprocess.run(
+        [binary, "recover", "--package", "snapshot.hsrp", "--destination", str(destination)],
+        input=passphrase + b"\n", capture_output=True, timeout=3,
+    )
+    if (redirected.returncode == 0 or passphrase in redirected.stdout + redirected.stderr
+            or set(Path(".").iterdir()) != initial_files):
+        raise RuntimeError("a redirected passphrase was accepted or disclosed")
+
+    for phrase, interrupt in [(b"wrong-" + passphrase, None), (passphrase, "key"), (passphrase, "signal")]:
+        status, reported = run_at_terminal(binary, destination, phrase, interrupt=interrupt)
+        if status == 0 or reported or set(Path(".").iterdir()) != initial_files:
+            raise RuntimeError("failed or interrupted unlock changed the replacement profile")
+
+    existing = Path("existing file.bin")
+    existing.write_bytes(b"keep the previous file")
+    status, reported = run_at_terminal(binary, existing, passphrase)
+    if status == 0 or reported or existing.read_bytes() != b"keep the previous file":
+        raise RuntimeError("the command failed to preserve an existing destination")
+
+    package_link = Path("selected package.hsrp")
+    package_link.symlink_to("snapshot.hsrp")
+    status, reported = run_at_terminal(binary, destination, passphrase, package=package_link)
+    if status != 0 or not reported or not destination.is_file():
+        raise RuntimeError("the command did not recover the selected destination")
+    if set(Path(".").iterdir()) != initial_files | {existing, package_link, destination}:
+        raise RuntimeError("the command left unexpected state in the replacement profile")
+
+
+if __name__ == "__main__":
+    main()

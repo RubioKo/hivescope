@@ -2,6 +2,8 @@
 node_modules/
 .artifacts/
 coverage/
+/hivescope
+/hivescope.exe
 *.log
 
 # Local configuration and private material

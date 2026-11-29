@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-only
-# Run on Linux as an unprivileged observer with noninteractive sudo, iproute2 and setpriv.
+# Run on Linux as an unprivileged observer with noninteractive sudo, iproute2, setpriv and Python 3.
 set -euo pipefail
 umask 077
 
@@ -10,8 +10,10 @@ if (( EUID == 0 )); then
 fi
 work=$(mktemp -d /tmp/hivescope-recovery.XXXXXXXX)
 readonly work
-namespace="hs-recovery-$$"
-namespace_created=false
+client_namespace="hs-recovery-$$"
+provider_namespace="hs-storage-$$"
+peer_namespace="$client_namespace"
+namespaces=()
 provider_pid=
 replacement_pid=
 cleanup() {
@@ -25,9 +27,9 @@ cleanup() {
   if [[ -n "$replacement_pid" ]]; then
     wait "$replacement_pid"
   fi
-  if [[ "$namespace_created" == true ]]; then
+  for namespace in "${namespaces[@]}"; do
     sudo -n ip netns delete "$namespace" || result=1
-  fi
+  done
   # Only the observer owns the parent; roles can write inside their own
   # profiles. Elevated cleanup is needed for their private SQLite files.
   if [[ "$work" =~ ^/tmp/hivescope-recovery\.[[:alnum:]]{8}$ &&
@@ -42,8 +44,8 @@ cleanup() {
 trap cleanup EXIT
 
 # Use fresh credentials even between cases, without adding host accounts.
-first_uid=$((200000000 + $$ * 8))
-for ((uid = first_uid; uid < first_uid + 6; ++uid)); do
+first_uid=$((200000000 + $$ * 12))
+for ((uid = first_uid; uid < first_uid + 9; ++uid)); do
   if (( uid == EUID )) || getent passwd "$uid" >/dev/null || getent group "$uid" >/dev/null; then
     echo "A trial credential is already assigned on this host." >&2
     exit 1
@@ -51,21 +53,30 @@ for ((uid = first_uid; uid < first_uid + 6; ++uid)); do
 done
 
 GOPROXY=off go test -mod=readonly -c -o "$work/conformance.test" ./internal/conformance
+CGO_ENABLED=0 GOPROXY=off go build -mod=readonly -o "$work/hivescope" ./cmd/hivescope
+install -m 0444 scripts/test-recovery-terminal.py "$work/test-recovery-terminal.py"
 test_name=TestIsolatedRecoveryRole
 "$work/conformance.test" -test.list "^$test_name$" | grep -Fxq "$test_name"
 chmod 0711 "$work"
-chmod 0555 "$work/conformance.test"
-sudo -n ip netns add "$namespace"
-namespace_created=true
-sudo -n ip -n "$namespace" link set lo up
+chmod 0555 "$work/conformance.test" "$work/hivescope"
+for namespace in "$client_namespace" "$provider_namespace"; do
+  sudo -n ip netns add "$namespace"
+  namespaces+=("$namespace")
+  sudo -n ip -n "$namespace" link set lo up
+done
+sudo -n ip -n "$client_namespace" link add client0 type veth peer name provider0 netns "$provider_namespace"
+sudo -n ip -n "$client_namespace" addr add 192.0.2.1/30 dev client0
+sudo -n ip -n "$provider_namespace" addr add 192.0.2.2/30 dev provider0
+sudo -n ip -n "$client_namespace" link set client0 up
+sudo -n ip -n "$provider_namespace" link set provider0 up
 
 # Clean environment, closed supplementary groups and no privilege gain. Only
-# the private working directory holds trial inputs. All three peers use TCP
-# inside the same loopback-only namespace with no route to another host.
+# the private working directory holds trial inputs. Providers listen on their
+# own network stack; the owner and replacement reach it through the veth pair.
 as_identity() {
   local uid=$1 gid=$2 profile=$3
   shift 3
-  sudo -n ip netns exec "$namespace" setpriv --reuid="$uid" --regid="$gid" \
+  sudo -n ip netns exec "$peer_namespace" setpriv --reuid="$uid" --regid="$gid" \
     --clear-groups --no-new-privs env -i PATH=/usr/bin:/bin HOME="$profile" TMPDIR="$profile" \
     /bin/sh -c 'cd "$HOME" && umask 077 && exec "$@"' sh "$@"
 }
@@ -90,7 +101,7 @@ wait_for_line() {
 start_provider() {
   local name=$1 uid=$2 profile=$3 log=$4
   : >"$log"
-  role "$name" "$uid" "$uid" "$profile" </dev/null >"$log" 2>&1 &
+  peer_namespace="$provider_namespace" role "$name" "$uid" "$uid" "$profile" </dev/null >"$log" 2>&1 &
   provider_pid=$!
   # No TCP probe: each accepted connection is a protocol exchange.
   wait_for_line "$provider_pid" 'HiveScope recovery provider ready' "$log"
@@ -107,8 +118,8 @@ finish_provider() {
 }
 
 compare_restored() {
-  local uid=$1 profile=$2 reference=$3
-  as_identity "$uid" "$uid" "$profile" cat restored.bin | cmp -- "$reference" -
+  local uid=$1 profile=$2 reference=$3 filename=${4:-restored.bin}
+  as_identity "$uid" "$uid" "$profile" cat -- "$filename" | cmp -- "$reference" -
 }
 
 run_case() {
@@ -143,6 +154,15 @@ run_case() {
   sudo -n install -d -m 0700 -o "$replacement_uid" -g "$replacement_uid" "$replacement"
   as_identity "$owner_uid" "$owner_uid" "$owner" cat snapshot.hsrp |
     as_identity "$replacement_uid" "$replacement_uid" "$replacement" sh -c 'cat >snapshot.hsrp'
+  if [[ "$name" == cli ]]; then
+    start_provider cli-provider "$provider_uid" "$provider" "$observer/recovery.log"
+    as_identity "$replacement_uid" "$replacement_uid" "$replacement" \
+      python3 -I "$work/test-recovery-terminal.py" "$work/hivescope" <"$observer/passphrase"
+    finish_provider "$observer/recovery.log"
+    compare_restored "$replacement_uid" "$replacement" "$observer/reference.bin" 'selected file.bin'
+    printf 'Recovery CLI passed: hidden prompt, two virtual LAN hosts, %d bytes verified.\n' "$bytes"
+    return
+  fi
   start_provider reopened-provider "$provider_uid" "$provider" "$observer/recovery.log"
   # Keep the same replacement process, device identity and verified catalog
   # across the restart. Only the observer can open the control pipe by name.
@@ -173,3 +193,4 @@ run_case() {
 
 run_case empty 0 "$first_uid"
 run_case multiblock 4194305 "$((first_uid + 3))"
+run_case cli 4194305 "$((first_uid + 6))"

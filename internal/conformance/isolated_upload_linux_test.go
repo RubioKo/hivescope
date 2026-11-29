@@ -25,8 +25,8 @@ import (
 	"github.com/libp2p/go-libp2p/core/crypto"
 )
 
-// The driver gives each trial its own loopback network namespace.
-const isolatedRecoveryAddress = "127.0.0.1:4001"
+// The provider owns this address on the private link to the replacement host.
+const isolatedRecoveryAddress = "192.0.2.2:4001"
 const isolatedGrantGeneration = 7
 
 type ownerEnrollment struct {
@@ -205,6 +205,8 @@ func runIsolatedProvider(t *testing.T, role string) {
 		exchanges = 4 // catalog for the later proof, normal recovery (two reads), revocation
 	case "revoked-provider":
 		exchanges = 3 // two independent proofs, then a recovery attempt at the existing path
+	case "cli-provider":
+		exchanges = 2 // the command reads the catalog and object after a successful unlock
 	default:
 		t.Fatal("unknown provider phase")
 	}

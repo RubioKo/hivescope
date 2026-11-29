@@ -1,4 +1,4 @@
-<!-- docs-pair: home; revision: 19 -->
+<!-- docs-pair: home; revision: 20 -->
 
 English | [Español](README.es.md)
 
@@ -11,28 +11,27 @@ world. If you need to protect a folder, run your own software or keep a server o
 for your community, the app will look for computers that can help. If you want to lend
 resources, you choose what to share, how much and when. The computers coordinate the work.
 
-**HiveScope can restore an encrypted file locally.** The reader first unlocks
-your recovery package on your device. A wrong passphrase stops recovery before
-it contacts a provider or opens the destination. Before requesting the catalog,
-the client checks the provider's authenticated identity against the public key
-in your package. If another machine takes that address and presents a different
-key, the client stops there. In a test on one computer, the client reads the
-catalog, finds the encrypted file and signs a fresh challenge to download it.
-Reusing the catalog signature for the download returns zero file bytes. With
-the correct proof, the client recovers the five original bytes of `hive.txt`.
+**The first desktop command recovers one encrypted file from a provider on your
+local network.** On the replacement computer, choose your recovery package and
+a new filename in an existing private folder. If `hivescope` is on your
+`PATH`, run this in a terminal.
 
-You choose where to save and whether to replace an existing file. The reader
-checks the entire file first. If a save is uncertain, the reader can reopen
-the destination and compare it byte for byte with the same verified version.
-A match can confirm the save. If you edited the
-file in the meantime, your changes are preserved. The offline examples cover an empty
-file, five bytes and 4 MiB + 1 byte.
-If you revoke a recovery credential, the Linux test provider saves that
-decision before confirming it. After its process restarts, the old
-credential receives zero bytes from either the catalog or the file. The
-next hardware trial will use a separate replacement computer. Private
-computing and service hosting come later.
-[First prototype and test results](docs/en/readiness.md) · [Project vision](docs/en/vision.md) · [Roadmap](docs/en/roadmap.md)
+```shell
+hivescope recover --package "snapshot.hsrp" --destination "restored/lecture.wav"
+```
+
+Type the package passphrase when prompted. The terminal hides it as you type.
+HiveScope unlocks the package locally, checks the provider's identity and
+verifies the entire file before saving it. An incorrect passphrase stops the
+command before it contacts the provider. An existing destination stays intact.
+After the provider confirms revocation and restarts, the old package receives
+zero bytes of either the catalog or the file.
+
+This prototype requires a reachable provider that already holds the encrypted
+snapshot and accepts your read grant. The automated Linux trial uses a virtual
+LAN. A trial with two physical computers is still pending. Private computing
+and service hosting are future milestones.
+[Build and use the recovery command](docs/en/readiness.md#run-the-recovery-command) · [Project vision](docs/en/vision.md) · [Roadmap](docs/en/roadmap.md)
 
 ![A world map connects three scenes. A traveler opens a private folder on a phone, a creator works on a laptop and a volunteer offers resources from a desktop.](assets/story/worldwide-network.jpg)
 
@@ -46,8 +45,8 @@ computer is too small for a job, you could request capacity from the community.*
 ![A masked owner views the same private folder on a laptop and a tablet. Both show a lakeside cabin photo, a recording and a document.](assets/story/private-files.jpg)
 
 Back up folders containing photos, documents, music, source code or other work. You
-hold the keys and choose which of your devices may read each folder. The first test
-will recover one file on a replacement computer. Folder synchronization and trials on
+hold the keys and choose which of your devices may read each folder. The current
+command recovers a single file. Folder synchronization and trials on
 phones and tablets come later.
 
 ### Run your own software
@@ -100,15 +99,15 @@ that open Ana's files stay under her control.
 ### Ana restores her work on a replacement computer
 
 With her original laptop off, Ana uses her password to unlock the recovery package she
-kept separately. In the first planned test, a reachable provider checks her recovery
-credential, and the new computer restores a sample file byte for byte. Later, the
+kept separately. The provider checks her recovery credential, and the command
+saves a verified file on the new computer. Later, the
 design will place each encrypted block across three providers so any two valid
 fragments can reconstruct it. [Recovery design](docs/en/architecture.md) · [Storage and repair](docs/en/storage.md)
 
 ## Development and devices
 
-The first deliverable is a desktop command-line tool. Go is the first choice for the
-node. A four-core PC with 8 GB of RAM is the reference for measuring memory use, CPU,
+The recovery command is written in Go. A four-core PC with 8 GB of RAM is
+the reference for measuring memory use, CPU,
 recovery speed and time to pause. Confidential sessions need separate tests on compatible
 hardware. The desktop alpha will test Windows, Linux and macOS and add a graphical
 interface after measuring the background service. Phones and tablets will first be

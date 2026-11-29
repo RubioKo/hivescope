@@ -1,4 +1,4 @@
-<!-- docs-pair: readiness; revision: 24 -->
+<!-- docs-pair: readiness; revision: 25 -->
 
 [English](../en/readiness.md) | [Español](readiness.md) | [Índice](README.md)
 
@@ -28,6 +28,51 @@ del propietario. Tras la revocación y el reinicio del proveedor, el mismo
 reemplazo conserva la copia recuperada y recibe cero bytes tanto del catálogo
 como del objeto en las nuevas lecturas. Recuperar el archivo en otra
 computadora física sigue siendo parte del ensayo en red local.
+
+## Ejecutar el comando de recuperación
+
+En el equipo de reemplazo, ten a mano el paquete `.hsrp` de la copia y su
+contraseña. El proveedor debe tener el catálogo firmado y el objeto cifrado,
+aceptar el permiso de lectura del paquete y estar accesible en la dirección
+IPv4 y el puerto TCP que figuran en él. El cliente comprueba la clave pública
+del proveedor antes de solicitar los datos. El ensayo automatizado prepara
+el proveedor y crea un paquete sintético.
+[Reproducir el ensayo en red local virtual](#recuperar-después-de-cerrar-el-proceso-del-propietario)
+
+Desde la raíz del repositorio, compila el cliente con Go 1.26 o posterior.
+Indica la ruta de tu paquete y un nombre nuevo en una carpeta privada. Elige
+una ruta cuyos directorios otros usuarios no puedan mover ni sustituir.
+En Linux, elige un sistema de archivos local que admita cambios de nombre
+atómicos y la sincronización de directorios. La carpeta debe pertenecerte y dar
+acceso solo a tu cuenta. Para crear una carpeta nueva para este ejemplo, usa
+`mkdir -m 700 restored`.
+
+```sh
+CGO_ENABLED=0 go build -mod=readonly -o hivescope ./cmd/hivescope
+./hivescope recover --package "snapshot.hsrp" --destination "restored/lecture.wav"
+```
+
+En Windows, usa PowerShell y elige una carpeta privada existente en tu perfil de
+usuario, en un volumen NTFS local. Sus permisos pueden incluir tu cuenta, SYSTEM
+y el grupo de administradores. El ejemplo utiliza la carpeta `HiveScope-Restored`.
+
+```powershell
+go build -mod=readonly -o hivescope.exe ./cmd/hivescope
+.\hivescope.exe recover --package "snapshot.hsrp" --destination "$env:USERPROFILE\HiveScope-Restored\lecture.wav"
+```
+
+Escribe la contraseña cuando te la pida la terminal interactiva. Los caracteres
+permanecen ocultos. Una vez abierto el paquete, el cliente genera una identidad
+de dispositivo en memoria y acredita su permiso para cada lectura. Si el
+comando termina con éxito, el archivo verificado ya está guardado. Si el nombre
+elegido existe, elige otro y vuelve a intentarlo. Un permiso revocado detiene
+la descarga.
+
+Si HiveScope indica que el guardado es incierto, conserva el paquete, el archivo
+de destino y el directorio privado `.hivescope-restore-*` indicado en el
+mensaje. Es posible que el archivo completo ya esté en el destino. La API
+interna permite volver a compararlo con la misma versión verificada.
+[Comprobación de un guardado incierto](#comprobar-un-guardado-incierto-tras-reiniciar)
 
 ## Alcance y contratos
 
@@ -288,15 +333,17 @@ en un solo equipo. [Ensayo de subida y recuperación](../../internal/conformance
 
 Ejecuta `bash scripts/test-recovery-processes.sh` en Linux con las dependencias
 de Go en caché, cgo, los archivos de desarrollo de SQLite, `ip`, `setpriv` y
-acceso a sudo. Inícialo como usuario ordinario. El observador ejecuta al
-propietario, al proveedor y al reemplazo con tres usuarios sin privilegios en
-una red aislada que solo tiene interfaz de bucle local. Cada caso empieza con
-claves nuevas y un proveedor vacío. Cuando el propietario termina de subir
+Python 3. Inícialo como usuario ordinario con acceso a sudo sin interacción.
+El observador ejecuta al propietario, al proveedor y al reemplazo con tres
+usuarios sin privilegios. El cliente y el proveedor utilizan direcciones IPv4
+distintas en dos espacios de red conectados por un enlace Ethernet virtual.
+Cada caso empieza con claves nuevas y un proveedor vacío. Cuando el propietario termina de subir
 ambos elementos y guarda el recibo firmado, se cierran su proceso y el del
 proveedor. Otro proceso del proveedor abre el mismo almacén.
 
-El reemplazo arranca con un solo archivo, el paquete de recuperación cifrado.
-Recibe la contraseña por la entrada estándar y genera su propia identidad de
+Los casos de recuperación y revocación se ejecutan dentro del binario de
+pruebas. El reemplazo arranca con un solo archivo, el paquete de recuperación
+cifrado. Recibe la contraseña por la entrada estándar y genera su propia identidad de
 dispositivo. El ensayo comprueba que el reemplazo tiene el acceso denegado al
 archivo fuente y a las claves del propietario, a la configuración y la base de
 datos del proveedor, y a la referencia y la contraseña guardadas por el
@@ -318,6 +365,13 @@ para sobrescribirlo. Comprueba que la solicitud fue denegada y que la ruta
 sigue apuntando al mismo archivo. El observador vuelve a comparar la copia con
 el original, incluido el último byte del segundo bloque. Todos los procesos
 comparten un mismo núcleo de Linux. [Script del ensayo](../../scripts/test-recovery-processes.sh) · [Proceso de reemplazo](../../internal/conformance/isolated_recovery_linux_test.go)
+
+El mismo script también ejecuta el comando compilado `hivescope recover` en
+una pseudoterminal. Prueba una contraseña incorrecta, la cancelación con
+Ctrl+C y un destino que ya existe. Comprueba que la contraseña se mantiene
+oculta y que la terminal vuelve a mostrar los caracteres que se escriben al
+terminar. Con la contraseña correcta y un destino nuevo, el resultado debe
+coincidir con los 4.194.305 bytes originales.
 
 ### Guardar en el destino elegido
 
