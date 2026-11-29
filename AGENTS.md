@@ -9,8 +9,10 @@ Spanish guidance: [contribution guide](docs/es/contributing.md) and
 ## Current scope
 
 HiveScope has commands to enroll an owner and provider on Linux, confirm the
-provider's fingerprint, serve a prepared store and recover one file. It has
-offline Go tests and a virtual LAN trial.
+provider's fingerprint, serve a prepared store and recover one file. The owner
+can export the authority under a separate passphrase, restore it to a new
+Linux profile and revoke the confirmed agreement's read grant. The administrative
+profile holds only the authority key. HiveScope has offline Go tests and a virtual LAN trial.
 Use the bilingual roadmap to
 distinguish proposals from shipped features and measured results. The first
 prototype targets recovery of one encrypted file on a replacement device.

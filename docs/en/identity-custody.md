@@ -1,4 +1,4 @@
-<!-- docs-pair: identity-custody; revision: 4 -->
+<!-- docs-pair: identity-custody; revision: 5 -->
 
 [English](identity-custody.md) | [Español](../es/identity-custody.md) | [Index](README.md)
 
@@ -176,7 +176,7 @@ stop the foreground command before leaving a session that keeps its vault open.
 
 ## Keep administration recoverable
 
-At enrollment, the owner exports an independent, offline **authority backup**
+After confirming enrollment, the owner exports an independent, offline **authority backup**
 under a different strong passphrase. Store it separately from the read package
 and keep each passphrase separate from its export. The owner also retains the
 public enrollment fingerprints and latest acknowledged signed grant. Those
@@ -209,6 +209,35 @@ changing the vault. Offline password guessing remains possible for either export
    reader and cannot decrypt the file. Losing both copies of an authority seed
    prevents further signed changes on that agreement. A compromised authority
    requires closing the agreement locally and enrolling a fresh one.
+
+### Administrative recovery in the Linux CLI
+
+`export-authority` checks the original owner profile, its confirmed agreement
+and its unlocked GNOME login keyring. It prompts twice for the new backup
+passphrase and publishes the encrypted file at a new path. Keep a trusted
+copy of the owner's public `confirmed.json` separately. HSAB authenticates
+the folder, agreement, provider key and authority seed. The full terms and
+store ID come from that independently saved record.
+
+`restore-authority` authenticates HSAB offline and compares its scope and
+derived authority key with that record before creating a profile or touching
+the keyring. Its new administrative profile binds the restored authority to
+the complete confirmed agreement. It contains no uploader or recovery keys.
+Retire the original authority writer before making administrative changes.
+
+For a revocation, supply the last signed record saved by the owner and the
+record obtained from the trusted provider operator. `revoke-access` compares
+both records with any locally saved revocation. Conflicts at the same
+generation require reconciliation. If the latest verified state is active,
+the command saves a signed revocation one generation higher before delivery.
+If it is already revoked, it can resend the exact revocation. The command
+sends only signed revocations. If a restarted provider still needs to finish
+an earlier revocation, the owner can resend the operator's exact record,
+verify its receipt and retry the newer revocation. The command confirms
+success only when the pinned provider returns the digest of the final signed
+record. Retry a missing reply with the same records. Bytes delivered before
+revocation stay with their reader.
+[Commands and sources of signed grant records](readiness.md#restore-administrative-access)
 
 ## Acceptance cases for the first implementation
 

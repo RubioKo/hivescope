@@ -12,7 +12,7 @@ import termios
 import time
 
 
-def run_at_terminal(binary, destination, passphrase, *, package="snapshot.hsrp", interrupt=None, revoked=False):
+def terminal_exchange(command, prompts, passphrase, *, interrupt=None):
     master, terminal = os.openpty()
     before = termios.tcgetattr(terminal)
     output = bytearray()
@@ -20,29 +20,31 @@ def run_at_terminal(binary, destination, passphrase, *, package="snapshot.hsrp",
 
     def collect(wait):
         if time.monotonic() >= deadline or len(output) > 65536:
-            raise RuntimeError("the recovery command exceeded the terminal trial limit")
+            raise RuntimeError("the command exceeded the terminal trial limit")
         if select.select([master], [], [], wait)[0]:
             output.extend(os.read(master, 4096))
             return True
         return False
 
     try:
-        command = [binary, "recover", "--package", package, "--destination", str(destination)]
         with subprocess.Popen(
             command, stdin=terminal, stdout=terminal, stderr=terminal,
             start_new_session=True, preexec_fn=lambda: fcntl.ioctl(0, termios.TIOCSCTTY, 0),
         ) as child:
             try:
-                while b"Recovery passphrase: " not in output:
-                    if child.poll() is not None:
-                        raise RuntimeError("recovery exited before the passphrase prompt")
-                    collect(0.05)
-                if not before[3] & termios.ECHO or termios.tcgetattr(terminal)[3] & termios.ECHO:
-                    raise RuntimeError("the hidden prompt did not disable terminal echo")
-                if interrupt == "signal":
-                    child.send_signal(signal.SIGINT)
-                else:
-                    os.write(master, b"\x03" if interrupt == "key" else passphrase + b"\n")
+                offset = 0
+                for prompt in prompts:
+                    while output.find(prompt, offset) == -1:
+                        collect(0.05)
+                        if child.poll() is not None and output.find(prompt, offset) == -1:
+                            raise RuntimeError("the command exited before the expected passphrase prompt")
+                    offset = output.index(prompt, offset) + len(prompt)
+                    if not before[3] & termios.ECHO or termios.tcgetattr(terminal)[3] & termios.ECHO:
+                        raise RuntimeError("the hidden prompt did not disable terminal echo")
+                    if interrupt == "signal":
+                        child.send_signal(signal.SIGINT)
+                    else:
+                        os.write(master, b"\x03" if interrupt == "key" else passphrase + b"\n")
                 while child.poll() is None:
                     collect(0.05)
                 while collect(0):
@@ -51,15 +53,21 @@ def run_at_terminal(binary, destination, passphrase, *, package="snapshot.hsrp",
                 if child.poll() is None:
                     child.kill()
             if termios.tcgetattr(terminal) != before:
-                raise RuntimeError("the recovery command did not restore the terminal")
+                raise RuntimeError("the command did not restore the terminal")
             if passphrase in output:
-                raise RuntimeError("the recovery command exposed the passphrase")
-            if revoked and b"the provider denied the read" not in output:
-                raise RuntimeError("recovery did not report an authenticated read denial")
-            return child.returncode, b"File recovered." in output
+                raise RuntimeError("the command exposed the passphrase")
+            return child.returncode, bytes(output)
     finally:
         os.close(master)
         os.close(terminal)
+
+
+def run_at_terminal(binary, destination, passphrase, *, package="snapshot.hsrp", interrupt=None, revoked=False):
+    command = [binary, "recover", "--package", package, "--destination", str(destination)]
+    status, output = terminal_exchange(command, [b"Recovery passphrase: "], passphrase, interrupt=interrupt)
+    if revoked and b"the provider denied the read" not in output:
+        raise RuntimeError("recovery did not report an authenticated read denial")
+    return status, b"File recovered." in output
 
 
 def main():

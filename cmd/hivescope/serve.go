@@ -23,10 +23,8 @@ func runServe(args []string, out, diagnostics io.Writer) int {
 		fmt.Fprintln(out, serveUsage)
 		return 0
 	}
-	addr, addrErr := netip.ParseAddrPort(*listen)
-	ip := addr.Addr()
-	if err != nil || flags.NArg() != 0 || *profile == "" || addrErr != nil || !ip.Is4() ||
-		!(ip.IsGlobalUnicast() || ip.IsLoopback() || ip.IsLinkLocalUnicast()) || addr.Port() == 0 {
+	addr, ok := lanEndpoint(*listen)
+	if err != nil || flags.NArg() != 0 || *profile == "" || !ok {
 		fmt.Fprintln(diagnostics, serveUsage)
 		return 2
 	}
@@ -35,4 +33,11 @@ func runServe(args []string, out, diagnostics io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+func lanEndpoint(s string) (netip.AddrPort, bool) {
+	addr, err := netip.ParseAddrPort(s)
+	ip := addr.Addr()
+	return addr, err == nil && ip.Is4() && addr.Port() != 0 &&
+		(ip.IsGlobalUnicast() || ip.IsLoopback() || ip.IsLinkLocalUnicast())
 }

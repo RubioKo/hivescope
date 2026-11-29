@@ -139,6 +139,9 @@ func runIsolatedOwner(t *testing.T, passphrase string) {
 	if ack, err := lan.SubmitGrantUpdate(ctx, endpoint, a.ProviderKey, uploader, grant); err != nil || ack != sha256.Sum256(grant) {
 		t.Fatalf("expected acknowledgement of the owner's read grant: %v", err)
 	}
+	if err := os.WriteFile("owner.grant", grant, 0600); err != nil {
+		t.Fatal(err)
+	}
 	pending, err := lan.SubmitReservation(ctx, endpoint, a.ProviderKey, uploader, manifest)
 	if err != nil || pending.Code != 1 || pending.Mask != 0 {
 		t.Fatalf("RESERVE: state=%d mask=%d err=%v", pending.Code, pending.Mask, err)

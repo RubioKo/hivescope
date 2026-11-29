@@ -12,8 +12,10 @@ import (
 )
 
 const (
-	grantDomain     = "HiveScope/recovery-grant/v1\x00"
-	grantRecordSize = 198
+	grantDomain = "HiveScope/recovery-grant/v1\x00"
+	// SignedGrantSize is the byte length of a v1 signed grant or revocation.
+	SignedGrantSize = 198
+	grantRecordSize = SignedGrantSize
 )
 
 var (
@@ -27,6 +29,16 @@ type signedGrant struct {
 	record     [grantRecordSize]byte
 	generation uint64
 	key        [32]byte // zero for a revocation
+}
+
+// InspectGrant authenticates a complete record against the pinned agreement
+// before exposing its generation and whether it revokes access.
+func (a CatalogAgreement) InspectGrant(raw []byte) (generation uint64, revoked bool, err error) {
+	grant, err := a.verifyGrant(raw)
+	if err != nil {
+		return 0, false, err
+	}
+	return grant.generation, grant.key == [32]byte{}, nil
 }
 
 func (a CatalogAgreement) verifyGrant(raw []byte) (signedGrant, error) {
@@ -64,6 +76,7 @@ func (a CatalogAgreement) verifyGrant(raw []byte) (signedGrant, error) {
 // SignRevocation creates the v1 record with the enrolled folder authority.
 // The owner retains these exact signed bytes before submitting or retrying.
 func (a CatalogAgreement) SignRevocation(generation uint64, authoritySeed [ed25519.SeedSize]byte) ([]byte, error) {
+	defer clear(authoritySeed[:])
 	key := ed25519.NewKeyFromSeed(authoritySeed[:])
 	defer clear(key)
 	if generation == 0 || a.AuthorityKey != [32]byte(key[ed25519.SeedSize:]) {

@@ -26,3 +26,9 @@ func initOwner(string, time.Time, time.Time) (providerProfile, error) {
 func confirmOwner(string, string, [32]byte) error {
 	return errors.New("owner confirmation requires a Linux build with cgo and the GNOME login keyring")
 }
+
+var errNoAuthorityVault = errors.New("authority administration requires a Linux build with cgo and the GNOME login keyring")
+
+func exportAuthority(string, string) error                      { return errNoAuthorityVault }
+func restoreAuthority(string, string, string) error             { return errNoAuthorityVault }
+func revokeAccess(string, netip.AddrPort, string, string) error { return errNoAuthorityVault }

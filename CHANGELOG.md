@@ -15,6 +15,9 @@
   owner's public agreement and save the provider's identity in the GNOME keyring.
 - Added `init-owner` and `confirm-owner` to create a public enrollment on Linux
   and pin the responding provider after verifying its fingerprint and the terms.
+- Added Linux commands `export-authority`, `restore-authority` and `revoke-access`.
+  An owner can restore the encrypted authority in a new profile and revoke a
+  confirmed agreement's read grant using both parties' signed records.
 
 - Se definieron el diseño y la hoja de ruta de la red comunitaria P2P HiveScope.
 - Se añadieron documentación y reglas de contribución equivalentes en inglés y español.
@@ -30,3 +33,7 @@
   con el acuerdo público del propietario y guardar la clave del proveedor en el llavero de GNOME.
 - Se añadieron `init-owner` y `confirm-owner` para generar la inscripción pública
   en Linux y registrar al proveedor después de verificar su huella y los términos.
+- Se añadieron los comandos Linux `export-authority`, `restore-authority` y
+  `revoke-access`. El propietario puede restaurar la autoridad cifrada en un perfil
+  nuevo y revocar el permiso de lectura del acuerdo confirmado usando los registros
+  firmados que conservan ambas partes.

@@ -1,4 +1,4 @@
-<!-- docs-pair: roadmap; revision: 11 -->
+<!-- docs-pair: roadmap; revision: 12 -->
 
 [English](../en/roadmap.md) | [Español](roadmap.md) | [Índice](README.md)
 
@@ -38,6 +38,14 @@ local se ejecutan sobre un mismo núcleo Linux e incluyen el reinicio del
 proveedor tras la revocación. Quedan pendientes el comando para hacer una copia
 de seguridad de un archivo del usuario y el ensayo con computadoras físicas distintas.
 [Procedimiento y criterios de aceptación](readiness.md)
+
+Tras confirmar el acuerdo, `export-authority` y `restore-authority` permiten al
+propietario trasladar la autoridad administrativa a un perfil Linux nuevo.
+Con los registros firmados que conservaron ambas partes, `revoke-access` envía la
+revocación al proveedor cuya identidad se verificó. El ensayo automatizado prueba
+el acceso del lector anterior después de reiniciar al proveedor y compara, byte
+por byte, el archivo recuperado previamente.
+[Procedimiento de recuperación administrativa](readiness.md#recuperar-la-administración)
 
 **Aceptación.** Apagar el equipo original. Con el paquete de recuperación, su
 contraseña y un proveedor accesible, recuperar un archivo idéntico byte por byte.

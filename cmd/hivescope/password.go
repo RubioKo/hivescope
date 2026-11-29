@@ -15,9 +15,13 @@ import (
 )
 
 func readPassphrase() (passphrase []byte, err error) {
+	return promptPassphrase("Recovery passphrase: ")
+}
+
+func promptPassphrase(prompt string) (passphrase []byte, err error) {
 	fd := int(os.Stdin.Fd())
 	if !term.IsTerminal(fd) {
-		return nil, errors.New("enter the recovery passphrase in an interactive terminal")
+		return nil, errors.New("enter the passphrase in an interactive terminal")
 	}
 	interrupt := make(chan os.Signal, 1)
 	signal.Notify(interrupt, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT, syscall.SIGPIPE)
@@ -35,7 +39,7 @@ func readPassphrase() (passphrase []byte, err error) {
 		}
 		fmt.Fprintln(os.Stderr)
 	}()
-	if _, err := fmt.Fprint(os.Stderr, "Recovery passphrase: "); err != nil {
+	if _, err := fmt.Fprint(os.Stderr, prompt); err != nil {
 		return nil, err
 	}
 

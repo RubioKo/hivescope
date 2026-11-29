@@ -1,4 +1,4 @@
-<!-- docs-pair: readiness; revision: 28 -->
+<!-- docs-pair: readiness; revision: 29 -->
 
 [English](readiness.md) | [Español](../es/readiness.md) | [Index](README.md)
 
@@ -118,6 +118,66 @@ identical confirmation preserves the record. A conflicting provider or store
 cannot replace it. This offline step establishes the peer for future work.
 Issuing a read grant, exporting an authority backup (`HSAB`) and backing up a
 user's file are separate operations outside these enrollment commands.
+
+## Restore administrative access
+
+After confirmation, choose a new backup filename in a private directory owned
+by your Linux account. Unlock the original owner's login keyring and run the
+following commands.
+
+```sh
+mkdir -m 700 "$HOME/hivescope-backups"
+./hivescope export-authority --profile "$HOME/hivescope-owner" \
+  --output "$HOME/hivescope-backups/authority.hsab"
+```
+
+Enter a separate strong passphrase twice at the hidden prompts. Keep the
+encrypted backup offline and its passphrase separately. Save an independent,
+trusted copy of `$HOME/hivescope-owner/confirmed.json` and retain the exact
+signed grant bytes each time the provider acknowledges a change.
+
+On the new Linux account or computer, unlock its GNOME login keyring. Bring
+the encrypted backup and trusted public agreement to this device, then supply
+their paths. Choose a new profile under a directory only you can modify.
+
+```sh
+./hivescope restore-authority --backup authority.hsab --agreement confirmed.json \
+  --profile "$HOME/hivescope-admin"
+```
+
+Restore runs offline. It checks the passphrase, scope and authority public key
+before creating the profile. The restored key can sign a revocation. Recovering
+file contents still requires the separate read package. Keep only one profile
+actively issuing administrative changes.
+
+To revoke, obtain two binary records for the confirmed agreement. The owner
+supplies the last acknowledged signed grant. The trusted provider operator
+supplies the latest signed record in its store. In the synthetic trial, the
+owner saves the exact 198-byte record after acknowledgment. The operator stops
+the provider. With no pending revocation, the operator reads the `record` BLOB
+for `id=1` from the `enrollment` table in `store/grants.sqlite` using a
+read-only connection and transfers just those bytes. If an interruption left
+`store/grant.pending`, the SQLite row can still contain the previous grant.
+The operator must open the store with its original enrollment binding and
+supply the signed record returned by `Store.PendingRevocation()`. An error
+requires reconciling the store before continuing. A checkpoint or digest
+alone cannot supply the signature. A fresh
+enrollment has no grant. Issuing the initial grant and exporting evidence from
+the provider still require tooling outside the user CLI.
+[Provider-side extraction in the trial](../../scripts/test-authority-process.py)
+
+Start the enrolled provider. Put the two records in the indicated files and
+use that provider's LAN endpoint from the restored profile.
+
+```sh
+./hivescope revoke-access --profile "$HOME/hivescope-admin" --provider 192.168.1.20:4001 \
+  --owner-grant owner.grant --provider-grant provider.grant
+```
+
+`Revocation confirmed.` means the pinned provider acknowledged the digest
+of the exact signed revocation. If its reply was lost, retry from the same
+profile with the same records. The reader keeps any copy it already recovered.
+[Administrative recovery design](identity-custody.md#administrative-recovery-in-the-linux-cli)
 
 ## Start the prepared provider
 
@@ -449,7 +509,7 @@ keys and an empty provider.
 Once the owner has uploaded both items and saved the signed receipt, the owner
 and the first provider process exit. A new provider process opens the same store.
 
-The recovery and revocation cases run inside the test binary. The
+In the empty and multiblock cases, the test binary runs the file reader. The
 replacement starts with one file, the encrypted recovery package. It
 receives the passphrase on standard input and generates its own device identity.
 The trial requires permission errors when the replacement tries to open the
@@ -459,7 +519,8 @@ It then reads the catalog and object over TCP. Only the observer compares the
 saved output with the original, byte for byte, for an empty file and for
 4 MiB + 1 byte of fresh random data.
 
-After this first comparison, the folder owner signs a generation 8 revocation.
+After this first comparison, the owner signs a generation 8 revocation. The
+empty file case uses the original authority. The multiblock case uses the restored profile.
 The observer waits for the owner to verify the provider's acknowledgment of
 that exact record, then restarts the provider with the same store. The
 replacement keeps its device identity, the unlocked generation 7 package and
@@ -500,6 +561,16 @@ one fingerprint digit, substitutes a second provider, and changes the expiry.
 Each case must leave the owner pending. The correct response must confirm the
 agreement, an identical retry must preserve the record, and a different
 provider must be unable to replace it.
+
+For administrative recovery, the multiblock case gives a fresh Linux account
+the encrypted authority backup, its passphrase, the separately confirmed
+agreement and both signed grant records. A wrong passphrase or different
+folder must leave its profile and keyring untouched. The restored account
+must revoke the existing grant, receive confirmation and leave the old reader
+with zero catalog and object bytes after the provider restarts. The previously
+recovered 4,194,305 bytes must still match the reference. These are the pass
+criteria for the automated virtual LAN case.
+[Authority trial](../../scripts/test-authority-process.py) · [Process orchestration](../../scripts/test-recovery-processes.sh)
 
 ### Save at a chosen destination
 
