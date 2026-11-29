@@ -30,11 +30,14 @@ func main() {
 
 func run(args []string, out, diagnostics io.Writer) int {
 	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
-		fmt.Fprintln(out, usage)
+		fmt.Fprintln(out, usage+"\n\n"+serveUsage)
 		return 0
 	}
+	if len(args) > 0 && args[0] == "serve" {
+		return runServe(args[1:], out, diagnostics)
+	}
 	if len(args) == 0 || args[0] != "recover" {
-		fmt.Fprintln(diagnostics, usage)
+		fmt.Fprintln(diagnostics, usage+"\n\n"+serveUsage)
 		return 2
 	}
 	flags := flag.NewFlagSet("recover", flag.ContinueOnError)

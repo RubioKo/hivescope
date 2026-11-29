@@ -1,4 +1,4 @@
-<!-- docs-pair: readiness; revision: 25 -->
+<!-- docs-pair: readiness; revision: 26 -->
 
 [English](../en/readiness.md) | [Español](readiness.md) | [Índice](README.md)
 
@@ -28,6 +28,58 @@ del propietario. Tras la revocación y el reinicio del proveedor, el mismo
 reemplazo conserva la copia recuperada y recibe cero bytes tanto del catálogo
 como del objeto en las nuevas lecturas. Recuperar el archivo en otra
 computadora física sigue siendo parte del ensayo en red local.
+
+## Iniciar el proveedor ya preparado
+
+En la primera computadora, usa la cuenta de Linux a la que pertenece la copia
+preparada. Debe tener un almacén SQLite existente con el catálogo y el objeto
+ya confirmados, los datos públicos del acuerdo y la identidad del proveedor en
+su llavero de escritorio. El ensayo virtual prepara estos elementos con datos
+sintéticos. Sigue pendiente un comando público para dar de alta un proveedor o
+guardar por primera vez un archivo del usuario.
+
+Compila desde la raíz del repositorio con Go 1.26 o posterior, cgo, un
+compilador de C, `pkg-config` y los archivos de desarrollo de SQLite 3 y
+libsecret. Desbloquea el llavero de inicio de sesión de GNOME en la misma
+sesión de escritorio. Indica el directorio del perfil y la dirección IPv4 y el
+puerto TCP de la red local que figuran en el paquete de recuperación. El
+ejemplo supone que esa dirección pertenece a esta computadora y que el equipo
+de reemplazo puede alcanzarla.
+
+```sh
+CGO_ENABLED=1 go build -mod=readonly -o hivescope ./cmd/hivescope
+./hivescope serve --profile "$HOME/hivescope-provider" --listen 192.168.1.20:4001
+```
+
+Espera el mensaje `Provider ready.` y deja el comando en ejecución mientras el
+otro equipo recupera el archivo. Pulsa Ctrl+C para detenerlo. El proveedor
+entrega los elementos confirmados a los lectores autorizados y acepta cambios
+de permiso firmados por la autoridad de la carpeta, incluida la revocación.
+Rechaza las operaciones de subida. Si el llavero se bloquea o deja de estar
+disponible, desbloquéalo localmente antes de volver a ejecutar el comando.
+
+### Qué contiene el perfil preparado
+
+El directorio indicado en `--profile` contiene el almacén existente `store/` y
+el archivo de configuración `provider.json`. Los directorios privados y el
+archivo pertenecen a la cuenta del proveedor. Usa permisos `0700` en los
+directorios y `0600` en `provider.json`. El lector admite un archivo regular de
+hasta 4.096 bytes con un único enlace y exactamente los siguientes campos.
+Sus valores deben coincidir con los de la configuración original.
+
+| Campo | Valor |
+| --- | --- |
+| `version` | Número JSON `1`. |
+| `store_id` | Identificador original del almacén de 32 bytes en 64 caracteres hexadecimales en minúsculas. |
+| `provider_key`, `authority_key`, `uploader_key` | Tres claves públicas Ed25519 distintas, de 32 bytes cada una. Cada clave ocupa 64 caracteres hexadecimales en minúsculas. |
+| `folder_id`, `agreement_id` | Cada identificador de 16 bytes ocupa 32 caracteres hexadecimales en minúsculas. |
+| `start`, `expiry` | Fechas UTC en formato RFC 3339 con sufijo `Z`. Conserva las fechas originales y sus fracciones de segundo. |
+
+La identidad privada del proveedor reside en la colección del servicio de
+secretos de GNOME `/org/freedesktop/secrets/collection/login`. Al preparar
+esta colección, asígnale una contraseña no vacía. El comando contrasta la
+identidad con `provider_key`. El equipo de reemplazo solo necesita el paquete
+de recuperación y su contraseña. [Custodia y atributos del llavero](identity-custody.md)
 
 ## Ejecutar el comando de recuperación
 
@@ -332,8 +384,10 @@ en un solo equipo. [Ensayo de subida y recuperación](../../internal/conformance
 ### Recuperar después de cerrar el proceso del propietario
 
 Ejecuta `bash scripts/test-recovery-processes.sh` en Linux con las dependencias
-de Go en caché, cgo, los archivos de desarrollo de SQLite, `ip`, `setpriv` y
-Python 3. Inícialo como usuario ordinario con acceso a sudo sin interacción.
+de Go en caché, cgo, los archivos de desarrollo de SQLite y libsecret,
+`pkg-config`, `ip`, `setpriv`, Python 3, `dbus-run-session`,
+`gnome-keyring-daemon`, `secret-tool` y `gdbus`. Inícialo como usuario
+ordinario con acceso a sudo sin interacción.
 El observador ejecuta al propietario, al proveedor y al reemplazo con tres
 usuarios sin privilegios. El cliente y el proveedor utilizan direcciones IPv4
 distintas en dos espacios de red conectados por un enlace Ethernet virtual.
@@ -366,12 +420,17 @@ sigue apuntando al mismo archivo. El observador vuelve a comparar la copia con
 el original, incluido el último byte del segundo bloque. Todos los procesos
 comparten un mismo núcleo de Linux. [Script del ensayo](../../scripts/test-recovery-processes.sh) · [Proceso de reemplazo](../../internal/conformance/isolated_recovery_linux_test.go)
 
-El mismo script también ejecuta el comando compilado `hivescope recover` en
-una pseudoterminal. Prueba una contraseña incorrecta, la cancelación con
-Ctrl+C y un destino que ya existe. Comprueba que la contraseña se mantiene
-oculta y que la terminal vuelve a mostrar los caracteres que se escriben al
-terminar. Con la contraseña correcta y un destino nuevo, el resultado debe
-coincidir con los 4.194.305 bytes originales.
+En otro caso, el script ejecuta los comandos compilados `hivescope serve` y
+`hivescope recover`, cada uno en un extremo del enlace Ethernet virtual. El
+proveedor reabre el almacén preparado con su propio llavero de GNOME. El
+cliente se ejecuta en una pseudoterminal. Prueba una contraseña incorrecta,
+la cancelación con Ctrl+C y un destino existente. Comprueba que la contraseña
+permanece oculta y que la terminal vuelve a mostrar los caracteres al terminar.
+Con la contraseña correcta y un destino nuevo, deben coincidir los 4.194.305
+bytes. Tras revocar el permiso y reiniciar el proveedor, una nueva recuperación
+debe fallar y la copia guardada debe seguir intacta. El script bloquea el
+llavero y comprueba que el proveedor se detenga y no pueda volver a arrancar
+mientras siga bloqueado. Queda por probar la red local con dos equipos físicos.
 
 ### Guardar en el destino elegido
 

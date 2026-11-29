@@ -21,7 +21,7 @@ jobs:
           - os: windows-latest
             check: Offline Go tests on Windows
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 5
+    timeout-minutes: 10
     env:
       GOTOOLCHAIN: go1.27.4
     steps:
@@ -35,6 +35,11 @@ jobs:
           go version
           go mod download
           go mod verify
+      - name: Prepare the Linux provider's native keyring
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libsecret-1-dev libsecret-tools gnome-keyring libglib2.0-bin dbus-daemon
       - name: Check that the Linux build includes the persistent provider trials
         if: runner.os == 'Linux'
         env:
@@ -57,6 +62,6 @@ jobs:
       - name: Verify catalog reads across isolated network hosts
         if: runner.os == 'Linux'
         run: bash scripts/test-provider-netns.sh
-      - name: Recover uploaded files across virtual LAN hosts and verify revocation and the CLI
+      - name: Serve and recover uploaded files across virtual LAN hosts and verify revocation
         if: runner.os == 'Linux'
         run: bash scripts/test-recovery-processes.sh

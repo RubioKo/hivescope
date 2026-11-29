@@ -73,6 +73,16 @@ El almacén de permisos en Linux se enlaza con la biblioteca SQLite 3 del
 sistema mediante cgo. Los autores de SQLite dedicaron su biblioteca principal
 al dominio público. [Declaración de SQLite](https://www.sqlite.org/copyright.html)
 
+## Linux provider keyring / Llavero del proveedor Linux
+
+The Linux provider links to the system libsecret library through cgo to read
+its identity from the operator's login keyring. GNOME distributes libsecret
+under LGPL-2.1-or-later. [GNOME libsecret](https://gnome.pages.gitlab.gnome.org/libsecret/)
+
+El proveedor Linux se enlaza con la biblioteca libsecret del sistema mediante
+cgo para leer su identidad desde el llavero de inicio de sesión del operador.
+GNOME distribuye libsecret bajo LGPL-2.1-or-later. [GNOME libsecret](https://gnome.pages.gitlab.gnome.org/libsecret/)
+
 ## ECC reference / Referencia a ECC
 
 [ECC](https://github.com/affaan-m/ECC) is an external, MIT-licensed reference for

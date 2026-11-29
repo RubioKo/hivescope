@@ -1,4 +1,4 @@
-<!-- docs-pair: identity-custody; revision: 1 -->
+<!-- docs-pair: identity-custody; revision: 2 -->
 
 [English](identity-custody.md) | [Español](../es/identity-custody.md) | [Index](README.md)
 
@@ -111,6 +111,28 @@ Spool pending sealed bytes under opaque names in a private directory. Accept
 export passphrases through a hidden local prompt. Exclude secrets from command
 arguments, environment variables, crash reports and logs. A process that already
 controls an unlocked owner account is outside the trial's protection.
+
+### Identity for the foreground Linux provider
+
+For the first `serve` command the operator selects an existing private profile,
+an explicit local IPv4 address and a port. A public enrollment record identifies
+the agreement, the provider, the uploader, the folder authority and the store.
+The provider reopens the existing SQLite index and checks its enrollment and
+grant checkpoint before listening. The listener serves committed items and
+accepts authority-signed grant updates, including revocation. Starting it
+does not open the host to new uploads.
+
+The provider uses libsecret in the operator's session. Unlock the encrypted
+`login` collection before starting. Provision one item with the attributes
+`application=hivescope` and `provider` set to the lowercase hexadecimal public
+provider key. The secret value is the 32-byte Ed25519 seed encoded as 64
+lowercase hexadecimal characters. An enrollment tool must store the value
+directly in the vault. Keep it out of JSON, shell arguments and environment
+variables. The command verifies the derived public key on startup and checks
+the vault when accepting connections. It stops serving if it detects a locked
+or unavailable vault. Desktop screen locking and vault locking can be independent;
+stop the foreground command before leaving a session that keeps its vault open.
+[Collection search and lock behavior](https://gnome.pages.gitlab.gnome.org/libsecret/method.Collection.search_sync.html)
 
 ## Keep administration recoverable
 

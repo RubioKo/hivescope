@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+//go:build !linux || android || !cgo
+
+package main
+
+import (
+	"errors"
+	"io"
+	"net/netip"
+)
+
+func servePrepared(string, netip.AddrPort, io.Writer) error {
+	return errors.New("serving a prepared store requires a Linux build with cgo, SQLite and libsecret")
+}
