@@ -1,4 +1,4 @@
-<!-- docs-pair: home; revision: 19 -->
+<!-- docs-pair: home; revision: 20 -->
 
 [English](README.md) | Español
 
@@ -12,30 +12,28 @@ tu propio software o mantener un servidor para tu comunidad, la aplicación busc
 equipos que puedan ayudarte. Si quieres prestar recursos, eliges qué compartes, cuánto
 y cuándo. Las máquinas se encargan de coordinarlo.
 
-**HiveScope ya puede restaurar un archivo cifrado de forma local.** El lector
-desbloquea primero el paquete de recuperación en tu equipo. Una contraseña
-incorrecta detiene la recuperación antes de contactar a un proveedor o abrir el
-destino. Antes de solicitar el catálogo, el cliente compara la identidad
-autenticada del proveedor con la clave pública de tu paquete. Si otro equipo ocupa
-esa dirección y presenta una clave distinta, la recuperación se detiene ahí.
-En una prueba en una sola computadora, el cliente lee el catálogo, localiza
-el archivo cifrado y firma un reto nuevo para descargarlo. Reutilizar la firma
-del catálogo para la descarga devuelve cero bytes del archivo. Con la firma
-correcta, el cliente recupera los cinco bytes originales de `hive.txt`.
+**El primer comando de escritorio recupera un archivo cifrado desde un proveedor
+de tu red local.** En el equipo de reemplazo, elige tu paquete de recuperación y
+un nombre nuevo en una carpeta privada existente. Por ejemplo, si `hivescope`
+está disponible en tu terminal, ejecuta lo siguiente.
 
-Tú eliges dónde guardar y si quieres reemplazar un archivo existente.
-El lector verifica el archivo entero antes de guardarlo. Si el resultado es
-incierto, puede reabrir el destino y compararlo byte por byte con la misma
-versión verificada.
-La coincidencia permite confirmar el guardado. Si entretanto editaste el archivo,
-se conservan tus cambios. Los ejemplos locales cubren un archivo vacío, uno de cinco
-bytes y otro de 4 MiB + 1 byte.
-Si revocas una credencial de recuperación, el proveedor de prueba en Linux
-guarda esa decisión antes de confirmarla. Tras reiniciar el proceso, la
-credencial antigua recibe cero bytes tanto del catálogo como del archivo.
-El ensayo con hardware utilizará otra computadora para la recuperación.
-El cómputo privado y el alojamiento de servicios vendrán después.
-[Primer prototipo y resultados](docs/es/readiness.md) · [Visión del proyecto](docs/es/vision.md) · [Hoja de ruta](docs/es/roadmap.md)
+```shell
+hivescope recover --package "snapshot.hsrp" --destination "restored/lecture.wav"
+```
+
+Escribe la contraseña del paquete cuando se te pida. La terminal oculta lo que
+escribes. HiveScope desbloquea el paquete en tu equipo, comprueba la identidad
+del proveedor y verifica el archivo completo antes de guardarlo. Una contraseña
+incorrecta detiene el comando antes de contactar al proveedor. Si el archivo
+de destino ya existe, se conserva intacto. Cuando el proveedor confirma la
+revocación y se reinicia, el paquete antiguo recibe cero bytes tanto del
+catálogo como del archivo.
+
+El prototipo requiere un proveedor accesible que ya guarde la copia cifrada y
+acepte tu permiso de lectura. El ensayo automatizado en Linux utiliza una red
+local virtual. La prueba con dos computadoras físicas sigue pendiente. El
+cómputo privado y el alojamiento de servicios son hitos posteriores.
+[Compilar y usar el comando de recuperación](docs/es/readiness.md#ejecutar-el-comando-de-recuperación) · [Visión del proyecto](docs/es/vision.md) · [Hoja de ruta](docs/es/roadmap.md)
 
 ![Un mapa mundial conecta tres escenas. Una viajera abre una carpeta privada en su celular, otra persona trabaja en su portátil y una voluntaria ofrece recursos desde su computadora de escritorio.](assets/story/worldwide-network.jpg)
 
@@ -50,7 +48,7 @@ tu equipo se quede corto para una tarea, podrías pedir capacidad a la comunidad
 
 Guarda copias de carpetas con fotos, documentos, música, código fuente u otros trabajos.
 Tú conservas las claves y eliges cuáles de tus dispositivos pueden leer cada carpeta.
-La primera prueba recuperará un archivo en otra computadora. La sincronización de
+El comando actual recupera un archivo. La sincronización de
 carpetas y las pruebas con celulares y tabletas vendrán después.
 
 ### Ejecutar tu propio software
@@ -108,16 +106,15 @@ que abren sus archivos.
 ### Ana recupera su trabajo en otra computadora
 
 Con el portátil original apagado, Ana usa su contraseña para abrir el paquete de
-recuperación que guardó aparte. En la primera prueba prevista, un proveedor accesible
-comprueba su credencial de recuperación y el equipo nuevo restaura un archivo de
-prueba idéntico byte por byte. Más adelante, cada bloque cifrado se distribuiría entre
+recuperación que guardó aparte. El proveedor comprueba su credencial de recuperación
+y el comando guarda el archivo verificado en el equipo nuevo. Más adelante,
+cada bloque cifrado se distribuiría entre
 tres proveedores para que dos fragmentos válidos puedan reconstruirlo.
 [Diseño de recuperación](docs/es/architecture.md) · [Almacenamiento y reparación](docs/es/storage.md)
 
 ## Desarrollo y dispositivos
 
-La primera entrega prevista es una herramienta de línea de comandos para computadoras.
-Go es la primera opción para el nodo. La referencia para medir memoria, CPU, velocidad
+El comando de recuperación está escrito en Go. La referencia para medir memoria, CPU, velocidad
 de recuperación y tiempo de respuesta al pausar será un PC de cuatro núcleos y 8 GB
 de RAM. Las sesiones confidenciales requerirán ensayos separados con hardware compatible.
 La alfa de escritorio se probará en Windows, Linux y macOS e incorporará una

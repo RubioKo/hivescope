@@ -36,6 +36,16 @@ El lector utiliza el módulo `filippo.io/edwards25519` v1.2.0 para validar las
 claves públicas del paquete de recuperación. El módulo conserva la licencia
 BSD-3-Clause y el aviso de copyright de The Go Authors (2009). [Fuente y licencia del módulo](https://github.com/FiloSottile/edwards25519/blob/v1.2.0/LICENSE)
 
+## Interactive terminal / Terminal interactiva
+
+The recovery command uses `golang.org/x/term` v0.48.0 for terminal mode
+control during hidden passphrase entry. Copyright 2009 The Go Authors, BSD-3-Clause.
+[Module license](https://github.com/golang/term/blob/v0.48.0/LICENSE)
+
+El comando de recuperación utiliza `golang.org/x/term` v0.48.0 para controlar
+el modo de la terminal durante la entrada oculta de la contraseña. Copyright
+2009 The Go Authors, BSD-3-Clause. [Licencia del módulo](https://github.com/golang/term/blob/v0.48.0/LICENSE)
+
 ## Provider authentication / Autenticación del proveedor
 
 The client uses go-libp2p for the authenticated connection, go-multiaddr for

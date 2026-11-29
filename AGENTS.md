@@ -8,7 +8,8 @@ Spanish guidance: [contribution guide](docs/es/contributing.md) and
 
 ## Current scope
 
-HiveScope has a documented design and offline Go conformance tests. Use the bilingual roadmap to
+HiveScope has a one-file recovery CLI, offline Go tests and a virtual LAN trial.
+Use the bilingual roadmap to
 distinguish proposals from shipped features and measured results. The first
 prototype targets recovery of one encrypted file on a replacement device.
 Go is the first candidate for the desktop node.

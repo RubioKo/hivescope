@@ -5,13 +5,57 @@ package storageformat
 import (
 	"crypto/hkdf"
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
 )
 
 const intentName = "restore-v1"
+
+// PrepareNewRestore allocates a private intent directory beside a new local
+// destination. Call this only after unlocking the package. Atomic publication
+// must still use create-only mode in case the destination appears later.
+func PrepareNewRestore(destination string) (string, error) {
+	parent, leaf, err := publicationPath(destination)
+	if err != nil {
+		return "", err
+	}
+	dir, err := openPublicationDirectory(parent)
+	if err != nil {
+		return "", err
+	}
+	defer dir.close()
+	if err := checkPrivateRestoreDir(dir.native); err != nil {
+		return "", err
+	}
+	if _, err := dir.root.Lstat(leaf); err == nil {
+		return "", os.ErrExist
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+	state := ".hivescope-restore-" + rand.Text()
+	if err := dir.root.Mkdir(state, 0700); err != nil {
+		return "", err
+	}
+	// The intent needs a durable directory entry before the file is published.
+	if err := syncPublishDir(dir.native); err != nil {
+		return "", errors.Join(err, dir.root.Remove(state))
+	}
+	return filepath.Join(parent, state), nil
+}
+
+// DiscardRestoreState removes only the known intent and its dedicated directory.
+// An uncertain publication needs both for a later check.
+func DiscardRestoreState(dir string) error {
+	err := os.Remove(filepath.Join(dir, intentName))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return os.Remove(dir)
+}
 
 // The per-restore directory is private to the caller, including its ACL.
 // Keep it distinct from the selected file's parent so comparison staging

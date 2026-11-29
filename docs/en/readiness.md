@@ -1,4 +1,4 @@
-<!-- docs-pair: readiness; revision: 24 -->
+<!-- docs-pair: readiness; revision: 25 -->
 
 [English](readiness.md) | [Español](../es/readiness.md) | [Index](README.md)
 
@@ -25,6 +25,48 @@ A Linux trial repeats both cases under separate user IDs after the owner exits.
 After revocation and a provider restart, the same replacement retains its
 recovered file and receives zero bytes on each new catalog and object read.
 Recovery on a separate physical computer remains part of the LAN trial.
+
+## Run the recovery command
+
+On the replacement computer, have the snapshot's `.hsrp` package and its
+passphrase ready. The provider must already hold the signed catalog and
+encrypted object, have an active read grant for this package, and be reachable
+at the IPv4 address and TCP port recorded in the package. The client checks
+the provider's public key before requesting either item. The automated trial
+provisions the provider and creates a synthetic package.
+[Reproduce the virtual LAN trial](#recover-after-the-owner-process-exits)
+
+From the repository root, build the client with Go 1.26 or later. Use the
+paths to your own package and a new filename in a private folder. Choose a path
+whose directories other users cannot move or replace. On Linux, choose
+a local filesystem that supports atomic rename and directory synchronization.
+The folder must belong to you and grant access only to your account. To create
+a new folder for this example, use `mkdir -m 700 restored`.
+
+```sh
+CGO_ENABLED=0 go build -mod=readonly -o hivescope ./cmd/hivescope
+./hivescope recover --package "snapshot.hsrp" --destination "restored/lecture.wav"
+```
+
+On Windows, use PowerShell and choose an existing private folder in your user
+profile on a local NTFS volume. Its permissions may include your account, SYSTEM
+and Administrators. This example uses a folder named `HiveScope-Restored`.
+
+```powershell
+go build -mod=readonly -o hivescope.exe ./cmd/hivescope
+.\hivescope.exe recover --package "snapshot.hsrp" --destination "$env:USERPROFILE\HiveScope-Restored\lecture.wav"
+```
+
+Enter the passphrase at the hidden prompt in an interactive terminal. After
+unlocking the package, the client creates a fresh device identity in memory
+and proves its right to read each item. A successful exit confirms that the
+verified file was saved. If the chosen name already exists, select a new name
+and retry. A revoked grant stops the download.
+
+If HiveScope reports an uncertain save, keep the package, the destination and
+the private `.hivescope-restore-*` directory identified in the message. The
+complete file may already be present. The internal restore API can recheck it
+against the same verified version. [Checking an uncertain save](#check-an-uncertain-save-after-restart)
 
 ## Scope and contracts
 
@@ -264,14 +306,17 @@ encoders. The provider, requester and replacement run on one host.
 ### Recover after the owner process exits
 
 Run `bash scripts/test-recovery-processes.sh` on Linux with the Go dependencies
-cached, cgo, SQLite development files, `ip`, `setpriv` and sudo access.
-Run it as an ordinary user. The observer starts the owner, provider and
-replacement under three different unprivileged user IDs in a loopback-only
-network namespace. Each case starts with fresh keys and an empty provider.
+cached, cgo, SQLite development files, `ip`, `setpriv` and Python 3. Run it as
+an ordinary user with access to noninteractive sudo. The observer starts the
+owner, provider and replacement under three different unprivileged user IDs.
+The client and provider use different IPv4 addresses in separate network
+namespaces connected by a virtual Ethernet link. Each case starts with fresh
+keys and an empty provider.
 Once the owner has uploaded both items and saved the signed receipt, the owner
 and the first provider process exit. A new provider process opens the same store.
 
-The replacement starts with one file, the encrypted recovery package. It
+The recovery and revocation cases run inside the test binary. The
+replacement starts with one file, the encrypted recovery package. It
 receives the passphrase on standard input and generates its own device identity.
 The trial requires permission errors when the replacement tries to open the
 owner's source or keys, the provider's enrollment file or database, or the
@@ -294,6 +339,12 @@ refers to the same file. The observer compares the file with the original
 again, including the final byte of the second block. All processes share one
 Linux kernel.
 [Trial script](../../scripts/test-recovery-processes.sh) · [Replacement process](../../internal/conformance/isolated_recovery_linux_test.go)
+
+The same script also runs the compiled `hivescope recover` command in a
+pseudoterminal. It tests a wrong passphrase, cancellation with Ctrl+C, and
+an existing destination. It checks that the passphrase stays out of the
+terminal output and that echo is restored. With the correct passphrase and
+a fresh destination, the result must match all 4,194,305 original bytes.
 
 ### Save at a chosen destination
 
