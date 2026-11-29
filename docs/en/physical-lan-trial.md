@@ -1,4 +1,4 @@
-<!-- docs-pair: physical-lan-trial; revision: 1 -->
+<!-- docs-pair: physical-lan-trial; revision: 2 -->
 
 [English](physical-lan-trial.md) | [Español](../es/physical-lan-trial.md) | [Index](README.md)
 
@@ -33,21 +33,21 @@ and TCP port recorded in the package.
    is off. Give this administrator the trusted `confirmed.json` and the
    owner's latest `first-read.grant` as `owner.grant`. Keep the authority,
    source and provider files out of the replacement account.
-5. For this fresh agreement, stop `serve` and have the provider operator
-   export its active grant as `provider.grant` for the administrator. Use the
-   following commands from the root of its HiveScope checkout. The output
-   directory must be new. If a
-   revocation is already pending, reconcile it using the administrative
-   procedure before using this store for a trial.
+5. Stop `serve` and wait for it to exit. On the provider's computer,
+   [export the signed record](readiness.md#export-the-signed-provider-record-on-linux)
+   into a new private directory outside the store and give the file to the
+   administrator. For this fresh grant, expect `Provider grant exported.`.
 
    ```sh
-   HIVESCOPE_REPO=$PWD
-   mkdir -m 700 "$HOME/trial-evidence" && (
-     cd "$HOME/hivescope-provider" && test ! -e store/grant.pending && \
-       python3 "$HIVESCOPE_REPO/scripts/test-authority-process.py" provider-grant \
-       > "$HOME/trial-evidence/provider.grant"
-   )
+   mkdir -m 700 "$HOME/trial-evidence"
+   ./hivescope export-grant --profile "$HOME/hivescope-provider" \
+     --output "$HOME/trial-evidence/provider.grant"
    ```
+
+   If the command prints `Pending revocation exported.`, the previous
+   revocation still needs confirmation. Restart the provider and use the
+   exported record to [retry that revocation](readiness.md#submit-or-retry-the-revocation).
+   Use a fresh agreement with an active grant for the recovery trial.
 
 6. Start `serve` again with the same profile. Turn the original computer off
    and keep it off. Verify that the replacement has only the reader package

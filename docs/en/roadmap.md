@@ -1,4 +1,4 @@
-<!-- docs-pair: roadmap; revision: 14 -->
+<!-- docs-pair: roadmap; revision: 15 -->
 
 [English](roadmap.md) | [Español](../es/roadmap.md) | [Index](README.md)
 
@@ -40,8 +40,9 @@ and refusal after revocation. A trial on separate physical computers is pending.
 [Trial procedure and acceptance record](readiness.md)
 
 After confirmation, `export-authority` and `restore-authority` let the owner
-move administrative authority to a fresh Linux profile. With the signed grant
-records retained by both parties, `revoke-access` submits the revocation to the
+move administrative authority to a fresh Linux profile. On the stopped provider,
+`export-grant` retrieves its latest signed record, including a pending revocation.
+With the signed records from both parties, `revoke-access` submits the revocation to the
 pinned provider. The automated trial checks the old reader after a provider
 restart and compares the previously recovered file byte for byte.
 [Administrative recovery procedure](readiness.md#restore-administrative-access)

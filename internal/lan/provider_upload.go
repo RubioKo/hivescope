@@ -77,19 +77,26 @@ func OpenRecoveryProvider(dir string, storeID [32]byte, agreement CatalogAgreeme
 	return p, nil
 }
 
-func openUploadProvider(dir string, id [32]byte, a CatalogAgreement, uploader [32]byte, limits grantstore.UploadLimits, create bool) (*ReadProvider, error) {
+func (a CatalogAgreement) uploadStoreBinding(id, uploader [32]byte) ([32]byte, error) {
 	if err := a.validate(); err != nil {
-		return nil, err
+		return [32]byte{}, err
 	}
 	if !storageformat.ValidEd25519Key(uploader[:]) || uploader == a.ProviderKey || uploader == a.AuthorityKey || a.ProviderKey == a.AuthorityKey {
-		return nil, errors.New("upload enrollment requires independent provider, authority and uploader keys")
+		return [32]byte{}, errors.New("upload enrollment requires independent provider, authority and uploader keys")
 	}
 	enrollment, err := a.storeBinding(id)
 	if err != nil {
-		return nil, err
+		return [32]byte{}, err
 	}
 	scope := append([]byte("HiveScope/local-upload-store/v1\x00"), enrollment[:]...)
-	binding := sha256.Sum256(append(scope, uploader[:]...))
+	return sha256.Sum256(append(scope, uploader[:]...)), nil
+}
+
+func openUploadProvider(dir string, id [32]byte, a CatalogAgreement, uploader [32]byte, limits grantstore.UploadLimits, create bool) (*ReadProvider, error) {
+	binding, err := a.uploadStoreBinding(id, uploader)
+	if err != nil {
+		return nil, err
+	}
 	var s *grantstore.Store
 	if create {
 		s, err = grantstore.Create(dir, binding)

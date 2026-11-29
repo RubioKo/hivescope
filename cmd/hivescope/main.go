@@ -25,7 +25,7 @@ const usage = "Usage: hivescope recover --package FILE --destination NEW_FILE\n"
 	"Choose a new file in a private local directory. Enter the package passphrase at the terminal prompt."
 
 const allUsage = initOwnerUsage + "\n\n" + initUsage + "\n\n" + confirmOwnerUsage + "\n\n" +
-	grantReadUsage + "\n\n" + backupUsage + "\n\n" + exportRecoveryUsage + "\n\n" +
+	grantReadUsage + "\n\n" + exportGrantUsage + "\n\n" + backupUsage + "\n\n" + exportRecoveryUsage + "\n\n" +
 	exportAuthorityUsage + "\n\n" + restoreAuthorityUsage + "\n\n" + revokeAccessUsage + "\n\n" + serveUsage + "\n\n" + usage +
 	"\n\n" + trialUsage + "\n\n" + trialCompareUsage
 
@@ -48,6 +48,8 @@ func run(args []string, out, diagnostics io.Writer) int {
 			return runSnapshot(args[0], args[1:], out, diagnostics)
 		case "grant-read", "export-authority", "restore-authority", "revoke-access":
 			return runAuthority(args[0], args[1:], out, diagnostics)
+		case "export-grant":
+			return runExportGrant(args[1:], out, diagnostics)
 		case "init-owner":
 			return runInitOwner(args[1:], out, diagnostics)
 		case "init-provider":

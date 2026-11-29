@@ -1,4 +1,4 @@
-<!-- docs-pair: physical-lan-trial; revision: 1 -->
+<!-- docs-pair: physical-lan-trial; revision: 2 -->
 
 [English](../en/physical-lan-trial.md) | [Español](physical-lan-trial.md) | [Índice](README.md)
 
@@ -34,21 +34,22 @@ dirección IPv4 y el puerto TCP de la LAN que figuran en el paquete.
    `first-read.grant` del propietario con el nombre `owner.grant`. Mantén
    la autoridad, el archivo fuente y los archivos del proveedor fuera de la
    cuenta de reemplazo.
-5. Para este acuerdo nuevo, detén `serve`. El operador del proveedor debe
-   exportar su permiso activo como `provider.grant` para la cuenta de
-   administración. Ejecuta los siguientes comandos desde la raíz del
-   repositorio en el proveedor. El directorio de salida debe ser nuevo.
-   Si hay una revocación pendiente, resuélvela
-   según el procedimiento administrativo antes de usar el almacén en el ensayo.
+5. Detén `serve` y espera a que termine. En el equipo proveedor,
+   [exporta el registro firmado](readiness.md#exportar-el-registro-firmado-del-proveedor-en-linux)
+   a un directorio privado nuevo fuera del almacén. Entrega el archivo a
+   la cuenta de administración. Para este permiso recién emitido, el mensaje
+   esperado es `Provider grant exported.`.
 
    ```sh
-   HIVESCOPE_REPO=$PWD
-   mkdir -m 700 "$HOME/trial-evidence" && (
-     cd "$HOME/hivescope-provider" && test ! -e store/grant.pending && \
-       python3 "$HIVESCOPE_REPO/scripts/test-authority-process.py" provider-grant \
-       > "$HOME/trial-evidence/provider.grant"
-   )
+   mkdir -m 700 "$HOME/trial-evidence"
+   ./hivescope export-grant --profile "$HOME/hivescope-provider" \
+     --output "$HOME/trial-evidence/provider.grant"
    ```
+
+   Si el mensaje es `Pending revocation exported.`, la revocación anterior
+   sigue pendiente de confirmación. Reinicia al proveedor y usa el registro
+   exportado para [reintentar esa revocación](readiness.md#enviar-o-reintentar-la-revocación).
+   Utiliza un acuerdo nuevo con un permiso vigente para el ensayo de recuperación.
 
 6. Vuelve a iniciar `serve` con el mismo perfil. Apaga la computadora original
    y mantenla apagada. Verifica que el reemplazo tenga únicamente el paquete

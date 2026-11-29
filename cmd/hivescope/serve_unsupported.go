@@ -15,6 +15,10 @@ func servePrepared(string, netip.AddrPort, uint64, io.Writer) error {
 	return errors.New("serving a prepared store requires a Linux build with cgo, SQLite and libsecret")
 }
 
+func exportGrant(string, string) (bool, error) {
+	return false, errors.New("exporting a provider grant requires a Linux build with cgo and SQLite")
+}
+
 func initProvider(string, string) ([32]byte, error) {
 	return [32]byte{}, errors.New("preparing a provider requires a Linux build with cgo, SQLite and libsecret")
 }
