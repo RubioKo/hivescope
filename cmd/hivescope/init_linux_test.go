@@ -46,7 +46,7 @@ func TestInitRetriesOnlyTheOriginalStoreAndKey(t *testing.T) {
 			t.Fatal("the staged provider pin does not match the seed")
 		}
 		storedPin = pin
-		return errProviderIdentityWriteUncertain // item committed, acknowledgement lost
+		return errVaultWriteUncertain // item committed, acknowledgement lost
 	}
 	available := false
 	verify := func(_ context.Context, pin [32]byte) error {

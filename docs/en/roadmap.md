@@ -1,4 +1,4 @@
-<!-- docs-pair: roadmap; revision: 10 -->
+<!-- docs-pair: roadmap; revision: 11 -->
 
 [English](roadmap.md) | [Español](../es/roadmap.md) | [Index](README.md)
 
@@ -24,8 +24,11 @@ design and observable pass criteria. [Offer my computer](resource-offers.md) · 
 Start with a desktop CLI, one synthetic file, one storage provider on a LAN and
 a clean replacement device. The design specifies the wire protocol, resource
 limits, keys and nonces, recovery package and durable revocation.
+`hivescope init-owner` generates the public terms on the owner's Linux computer.
 `hivescope init-provider` enrolls an empty Linux store and saves the provider's
-identity in its login keyring. `hivescope serve` reopens that store. Once a
+identity in its login keyring. The owner confirms that agreement with
+`hivescope confirm-owner` using the original terms and a provider fingerprint
+obtained over an independent channel. `hivescope serve` reopens the store. Once a
 snapshot and its grant exist, `hivescope recover` fetches and verifies the
 file on the replacement computer. Automated LAN trials run on one Linux
 kernel and exercise a restart after revocation. The command to back up a

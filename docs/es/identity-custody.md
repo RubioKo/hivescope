@@ -1,4 +1,4 @@
-<!-- docs-pair: identity-custody; revision: 3 -->
+<!-- docs-pair: identity-custody; revision: 4 -->
 
 [English](../en/identity-custody.md) | [Español](identity-custody.md) | [Índice](README.md)
 
@@ -122,6 +122,31 @@ pendientes con nombres opacos en un directorio privado. Recibir las contraseñas
 de exportación mediante una entrada local oculta. Excluir secretos de los
 argumentos, variables de entorno, informes de fallos y registros. El ensayo no
 protege frente a un proceso que ya controle la cuenta desbloqueada del propietario.
+
+### Dar de alta al propietario y verificar al proveedor en Linux
+
+`init-owner` crea dos identidades Ed25519 independientes en el equipo del
+propietario, una para la autoridad de la carpeta y otra para el dispositivo
+que subirá los archivos. El propietario elige el periodo del acuerdo en UTC.
+El comando genera identificadores aleatorios para la carpeta y el acuerdo y
+escribe los siete campos públicos en `enrollment.json` dentro de un perfil
+privado nuevo. En ese perfil, `owner.json` conserva el acuerdo original para
+que intercambiar un archivo público equivocado no seleccione las claves de otro
+acuerdo en la misma sesión. El llavero de inicio de GNOME desbloqueado guarda ambas semillas
+en una entrada vinculada a los términos originales. Comparte únicamente una
+copia del archivo público de inscripción. El acuerdo sigue pendiente mientras
+el proveedor se da de alta.
+
+El proveedor devuelve su archivo público `provider.json`. Obtén por un canal
+de confianza independiente la huella SHA-256 completa que muestra
+`init-provider`. `confirm-owner` compara esa huella con la de la clave pública
+del proveedor, verifica los siete campos originales con el perfil y el llavero
+del propietario y registra el proveedor y el almacén en `confirmed.json`. Una
+discrepancia deja el acuerdo pendiente. Se puede repetir una confirmación
+idéntica. Un intento incompatible conserva la primera vinculación. Ambos pasos
+se ejecutan sin contactar al proveedor. La confirmación establece su identidad
+para operaciones futuras. El permiso de lectura, la copia del archivo y la
+copia separada de la autoridad requieren sus propias operaciones.
 
 ### Identidad del proveedor en primer plano en Linux
 

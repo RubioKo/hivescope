@@ -58,6 +58,7 @@ CGO_ENABLED=0 GOPROXY=off go build -mod=readonly -o "$work/hivescope" ./cmd/hive
 CGO_ENABLED=1 GOPROXY=off go build -mod=readonly -o "$work/hivescope-provider" ./cmd/hivescope
 install -m 0444 scripts/test-recovery-terminal.py "$work/test-recovery-terminal.py"
 install -m 0444 scripts/test-serving-process.py "$work/test-serving-process.py"
+install -m 0444 scripts/test-owner-enrollment.py "$work/test-owner-enrollment.py"
 test_name=TestIsolatedRecoveryRole
 "$work/conformance.test" -test.list "^$test_name$" | grep -Fxq "$test_name"
 chmod 0711 "$work"
@@ -232,3 +233,42 @@ run_case() {
 run_case empty 0 "$first_uid"
 run_case multiblock 4194305 "$((first_uid + 3))"
 run_case cli 4194305 "$((first_uid + 6))"
+
+# Run each phase in a fresh desktop session. The owner and provider only
+# exchange public files; neither process can read the other role's keyring.
+enrollment_phase() {
+  local uid=$1 gid=$2 profile=$3 phase=$4
+  as_identity "$uid" "$gid" "$profile" env XDG_RUNTIME_DIR="$profile/runtime" \
+    XDG_DATA_HOME="$profile/data" XDG_CONFIG_HOME="$profile/config" \
+    timeout -k 3s 60s dbus-run-session -- python3 -I "$work/test-serving-process.py" --keyring-exec \
+    python3 -I "$work/test-owner-enrollment.py" "$phase" "$work/hivescope-provider"
+}
+
+test_owner_enrollment() {
+  local owner="$work/enrolling-owner" provider="$work/enrolling-provider"
+  local owner_uid owner_gid provider_uid provider_gid password name
+  owner_uid=$(id -u games)
+  owner_gid=$(id -g games)
+  provider_uid=$(id -u nobody)
+  provider_gid=$(id -g nobody)
+  (( owner_uid != 0 && provider_uid != 0 && owner_uid != provider_uid && owner_uid != EUID && provider_uid != EUID ))
+  sudo -n install -d -m 0700 -o "$owner_uid" -g "$owner_gid" "$owner" "$owner/runtime"
+  sudo -n install -d -m 0700 -o "$provider_uid" -g "$provider_gid" "$provider" "$provider/runtime"
+  password=$(od -An -v -N32 -tx1 /dev/urandom | tr -d ' \n')
+  enrollment_phase "$owner_uid" "$owner_gid" "$owner" request <<<"$password"
+  for name in owner other-owner; do
+    as_identity "$owner_uid" "$owner_gid" "$owner" cat "$name/enrollment.json" |
+      as_identity "$provider_uid" "$provider_gid" "$provider" sh -c 'cat >"$1"' sh "$name.json"
+  done
+  { od -An -v -N32 -tx1 /dev/urandom | tr -d ' \n'; echo; } |
+    peer_namespace="$provider_namespace" enrollment_phase "$provider_uid" "$provider_gid" "$provider" offer |
+    as_identity "$owner_uid" "$owner_gid" "$owner" sh -c 'cat >fingerprints'
+  for name in first second third; do
+    as_identity "$provider_uid" "$provider_gid" "$provider" cat "$name/provider.json" |
+      as_identity "$owner_uid" "$owner_gid" "$owner" sh -c 'cat >"$1"' sh "$name.json"
+  done
+  enrollment_phase "$owner_uid" "$owner_gid" "$owner" confirm <<<"$password"
+  printf 'Owner enrollment CLI passed: wrong fingerprint and changed terms kept the agreement pending; the verified provider was pinned and a second provider was rejected.\n'
+}
+
+test_owner_enrollment

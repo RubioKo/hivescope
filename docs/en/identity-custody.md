@@ -1,4 +1,4 @@
-<!-- docs-pair: identity-custody; revision: 3 -->
+<!-- docs-pair: identity-custody; revision: 4 -->
 
 [English](identity-custody.md) | [Español](../es/identity-custody.md) | [Index](README.md)
 
@@ -111,6 +111,28 @@ Spool pending sealed bytes under opaque names in a private directory. Accept
 export passphrases through a hidden local prompt. Exclude secrets from command
 arguments, environment variables, crash reports and logs. A process that already
 controls an unlocked owner account is outside the trial's protection.
+
+### Enroll the owner and pin the provider on Linux
+
+`init-owner` creates two independent Ed25519 identities on the owner's
+computer, one for the folder authority and one for the uploading device. The
+owner selects the UTC term. The command generates random folder and agreement
+IDs and writes the seven public fields to `enrollment.json` in a new private
+profile. A separate `owner.json` records the original agreement in that profile,
+so exchanging the wrong public file cannot select another owner's keys in the
+same login session. The unlocked GNOME login keyring holds both seeds in one entry, bound
+to the original public terms. Only share a copy of the public enrollment file.
+The agreement stays pending while the provider enrolls.
+
+The provider returns its public `provider.json`. Obtain the full SHA-256
+fingerprint displayed by `init-provider` through an independent trusted channel.
+`confirm-owner` checks that digest against the raw provider key, verifies the
+original seven fields against the owner's profile and keyring, and pins the
+provider and store in `confirmed.json`. A mismatch leaves the agreement pending.
+An identical confirmation can be retried. A conflicting confirmation preserves
+the first binding. Both steps run offline. This confirmation establishes the
+peer identity for future operations. A read grant, a snapshot and the separate
+authority backup each require their own operation.
 
 ### Identity for the foreground Linux provider
 

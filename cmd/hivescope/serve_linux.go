@@ -29,7 +29,7 @@ func openProfile(path string) (*os.File, providerProfile, error) {
 		return nil, empty, errProfile
 	}
 	dir := os.NewFile(uintptr(fd), path)
-	profile, err := readLocalProfile(fd, "provider.json")
+	profile, err := readPrivateEnrollment(fd, "provider.json", true)
 	if err != nil {
 		dir.Close()
 		return nil, empty, err
@@ -37,7 +37,7 @@ func openProfile(path string) (*os.File, providerProfile, error) {
 	return dir, profile, nil
 }
 
-func readLocalProfile(dir int, name string) (providerProfile, error) {
+func readPrivateEnrollment(dir int, name string, local bool) (providerProfile, error) {
 	var st unix.Stat_t
 	var empty providerProfile
 	uid := uint32(os.Geteuid())
@@ -53,7 +53,7 @@ func readLocalProfile(dir int, name string) (providerProfile, error) {
 	if unix.Fstat(fd, &st) != nil || st.Mode&unix.S_IFMT != unix.S_IFREG || st.Uid != uid || st.Mode&0077 != 0 || st.Nlink != 1 {
 		return empty, errProfile
 	}
-	return readProfileJSON(f, true)
+	return readProfileJSON(f, local)
 }
 
 func readProfileJSON(f *os.File, local bool) (providerProfile, error) {
