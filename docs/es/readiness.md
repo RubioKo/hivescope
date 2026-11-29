@@ -1,4 +1,4 @@
-<!-- docs-pair: readiness; revision: 31 -->
+<!-- docs-pair: readiness; revision: 32 -->
 
 [English](../en/readiness.md) | [Español](readiness.md) | [Índice](README.md)
 
@@ -28,6 +28,7 @@ del propietario. Tras la revocación y el reinicio del proveedor, el mismo
 reemplazo conserva la copia recuperada y recibe cero bytes tanto del catálogo
 como del objeto en las nuevas lecturas. Recuperar el archivo en otra
 computadora física sigue siendo parte del ensayo en red local.
+[Ejecutar el ensayo de recuperación y revocación en una LAN física](physical-lan-trial.md)
 
 ## Dar de alta al propietario en Linux
 
@@ -411,8 +412,8 @@ archivo valioso durante el ensayo.
    catálogo, bloques, longitud y resumen antes de publicar el archivo en el
    destino elegido. Mostrar **recuperado** tras completar la publicación.
    Comparar el resultado con la referencia independiente.
-5. **Ejercer la revocación.** En otro ensayo con el mismo estado inicial, firmar
-   la revocación con la autoridad de la carpeta, esperar la confirmación
+5. **Ejercer la revocación.** Tras comprobar que los bytes coinciden, mantener
+   abierto el mismo lector. Firmar la revocación con la autoridad de la carpeta, esperar la confirmación
    persistente del proveedor, reiniciarlo y desbloquear su perfil. Reconectar
    con el proveedor autenticado. Para cada localizador, obtener un reto nuevo
    y firmarlo correctamente con la clave antigua. Ambas lecturas deben devolver

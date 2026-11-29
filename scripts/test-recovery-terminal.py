@@ -12,7 +12,16 @@ import termios
 import time
 
 
-def terminal_exchange(command, prompts, passphrase, *, interrupt=None):
+def trial_failure(reason, status, output, passphrase):
+    # Diagnostics from the disposable trial only. Suppress the transcript if
+    # echo regressed; escape terminal control characters and bound CI output.
+    if passphrase in output:
+        return RuntimeError("the trial command exposed the passphrase")
+    tail = bytes(output[-2048:])
+    return RuntimeError(f"{reason}; exit status {status}; terminal output {tail!r}")
+
+
+def terminal_exchange(command, prompts, passphrase, *, interrupt=None, restart_marker=None):
     master, terminal = os.openpty()
     before = termios.tcgetattr(terminal)
     output = bytearray()
@@ -26,6 +35,15 @@ def terminal_exchange(command, prompts, passphrase, *, interrupt=None):
             return True
         return False
 
+    def wait_for(child, marker, offset):
+        while output.find(marker, offset) == -1:
+            collect(0.05)
+            if child.poll() is not None and output.find(marker, offset) == -1:
+                if restart_marker is not None:
+                    raise trial_failure("trial exited before expected message", child.returncode, output, passphrase)
+                raise RuntimeError("the command exited before the expected terminal message")
+        return output.index(marker, offset) + len(marker)
+
     try:
         with subprocess.Popen(
             command, stdin=terminal, stdout=terminal, stderr=terminal,
@@ -34,17 +52,21 @@ def terminal_exchange(command, prompts, passphrase, *, interrupt=None):
             try:
                 offset = 0
                 for prompt in prompts:
-                    while output.find(prompt, offset) == -1:
-                        collect(0.05)
-                        if child.poll() is not None and output.find(prompt, offset) == -1:
-                            raise RuntimeError("the command exited before the expected passphrase prompt")
-                    offset = output.index(prompt, offset) + len(prompt)
+                    offset = wait_for(child, prompt, offset)
                     if not before[3] & termios.ECHO or termios.tcgetattr(terminal)[3] & termios.ECHO:
                         raise RuntimeError("the hidden prompt did not disable terminal echo")
                     if interrupt == "signal":
                         child.send_signal(signal.SIGINT)
                     else:
                         os.write(master, b"\x03" if interrupt == "key" else passphrase + b"\n")
+                if restart_marker is not None:
+                    wait_for(child, restart_marker, offset)
+                    print("Trial CLI awaiting revocation.", flush=True)
+                    if (not select.select([sys.stdin], [], [], 30)[0]
+                            or sys.stdin.buffer.readline(9) != b"revoked\n"):
+                        raise RuntimeError("the observer did not confirm the provider restart")
+                    os.write(master, b"revoked\n")
+                    deadline = time.monotonic() + 15
                 while child.poll() is None:
                     collect(0.05)
                 while collect(0):
@@ -75,6 +97,16 @@ def main():
     passphrase = sys.stdin.buffer.readline().removesuffix(b"\n")
     if not passphrase:
         raise RuntimeError("missing synthetic passphrase")
+    if sys.argv[2:] == ["trial"]:
+        command = [binary, "trial-recovery", "--package", "snapshot.hsrp", "--destination", "trial.bin"]
+        marker = (b"Recovery saved. Compare the destination with the independent reference, "
+                  b"confirm revocation, restart the provider, then type revoked.")
+        status, output = terminal_exchange(command, [b"Recovery passphrase: "], passphrase, restart_marker=marker)
+        lines = output.splitlines()
+        if (status != 0 or lines.count(b"Catalog: DENIED, 0 content bytes") != 1
+                or lines.count(b"Object: DENIED, 0 content bytes") != 1):
+            raise trial_failure("trial did not confirm both empty denials", status, output, passphrase)
+        return
     if sys.argv[2:] == ["revoked"]:
         before = set(Path(".").iterdir())
         destination = Path("after revocation.bin")

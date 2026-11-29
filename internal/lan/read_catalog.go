@@ -58,23 +58,28 @@ func (s idleReadStream) Read(p []byte) (int, error) {
 func withAuthorizedRead(ctx context.Context, pkg *storageformat.RecoveryPackage, device crypto.PrivKey,
 	request []byte, receive func(io.Reader) error) error {
 	return withReadChallenge(ctx, pkg, device, request, func(challenge [32]byte, stream network.MuxedStream) error {
-		// The handshake proved possession of device and matched the provider
-		// pin. Only the nonce comes from the peer; all other fields are local.
-		raw, err := device.GetPublic().Raw()
-		if err != nil || len(raw) != ed25519.PublicKeySize {
-			return errors.New("invalid authenticated replacement identity")
-		}
-		key := ed25519.NewKeyFromSeed(pkg.RecoverySeed[:])
-		defer clear(key)
-		proof := ed25519.Sign(key, readTranscript(pkg.ProviderKey, [32]byte(raw), request, challenge))
-		if err := writeFrame(stream, proofOp, proof); err != nil {
-			return fmt.Errorf("send read proof: %w", err)
-		}
-		if err := stream.CloseWrite(); err != nil {
+		if err := sendReadProof(stream, pkg, device, request, challenge); err != nil {
 			return err
 		}
 		return receive(idleReadStream{stream})
 	})
+}
+
+// The handshake proved possession of device and matched the provider pin.
+// Only the challenge comes from the peer; all other fields are local.
+func sendReadProof(stream network.MuxedStream, pkg *storageformat.RecoveryPackage, device crypto.PrivKey,
+	request []byte, challenge [32]byte) error {
+	raw, err := device.GetPublic().Raw()
+	if err != nil || len(raw) != ed25519.PublicKeySize {
+		return errors.New("invalid authenticated replacement identity")
+	}
+	key := ed25519.NewKeyFromSeed(pkg.RecoverySeed[:])
+	defer clear(key)
+	proof := ed25519.Sign(key, readTranscript(pkg.ProviderKey, [32]byte(raw), request, challenge))
+	if err := writeFrame(stream, proofOp, proof); err != nil {
+		return fmt.Errorf("send read proof: %w", err)
+	}
+	return stream.CloseWrite()
 }
 
 // request is the exact READ_BEGIN payload: K followed by scope, generation

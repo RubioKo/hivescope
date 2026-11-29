@@ -1,4 +1,4 @@
-<!-- docs-pair: index; revision: 8 -->
+<!-- docs-pair: index; revision: 9 -->
 
 [English](README.md) | [Español](../es/README.md) | [Project home](../../README.md)
 
@@ -15,6 +15,7 @@ one request from the person asking for resources to the machine lending them.
 - [Offer my computer](resource-offers.md)
 - [Architecture and interfaces](architecture.md)
 - [First prototype design and acceptance record](readiness.md)
+- [Test recovery and revocation on a physical LAN](physical-lan-trial.md)
 - [Identity, grants and key custody](identity-custody.md)
 - [Recovery package and signed reads](recovery-format.md)
 - [How recovery identifies and verifies the file](file-catalog.md)

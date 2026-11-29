@@ -57,12 +57,26 @@ func RecoverFile(ctx context.Context, pkg *storageformat.RecoveryPackage, device
 // retains the restore intent if the final directory sync is uncertain.
 func RecoverFileTo(ctx context.Context, pkg *storageformat.RecoveryPackage, device crypto.PrivKey,
 	destination string, replace bool, stateDir string) error {
+	_, err := RecoverSnapshotTo(ctx, pkg, device, destination, replace, stateDir)
+	return err
+}
+
+// RecoverSnapshotTo returns the authenticated catalog entry for the object
+// actually saved. A caller can use the locator again after losing catalog access.
+func RecoverSnapshotTo(ctx context.Context, pkg *storageformat.RecoveryPackage, device crypto.PrivKey,
+	destination string, replace bool, stateDir string) (*storageformat.Snapshot, error) {
 	if destination == "" || stateDir == "" {
-		return errors.New("recovery requires a destination and a private restore state directory")
+		return nil, errors.New("recovery requires a destination and a private restore state directory")
 	}
-	return withRecoveryObject(ctx, pkg, device, func(snapshot *storageformat.Snapshot, sealed io.Reader) error {
+	var saved *storageformat.Snapshot
+	err := withRecoveryObject(ctx, pkg, device, func(snapshot *storageformat.Snapshot, sealed io.Reader) error {
+		saved = snapshot
 		return snapshot.SaveRecoverableObject(sealed, destination, replace, stateDir)
 	})
+	if err != nil {
+		return nil, err
+	}
+	return saved, nil
 }
 
 func withRecoveryObject(ctx context.Context, pkg *storageformat.RecoveryPackage, device crypto.PrivKey,
