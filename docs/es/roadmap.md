@@ -1,4 +1,4 @@
-<!-- docs-pair: roadmap; revision: 8 -->
+<!-- docs-pair: roadmap; revision: 9 -->
 
 [English](../en/roadmap.md) | [Español](roadmap.md) | [Índice](README.md)
 
@@ -27,10 +27,12 @@ Empezar con una CLI de escritorio, un archivo sintético, un proveedor de
 almacenamiento en una LAN y un dispositivo de reemplazo con un perfil limpio.
 El diseño especifica el protocolo de red, los límites de recursos, las claves
 y los nonces, el paquete de recuperación y la persistencia de la revocación.
-El comando de recuperación obtiene un archivo verificado de un proveedor ya
-preparado. Las pruebas automatizadas cubren una red local virtual y el reinicio
-del proveedor tras revocar el permiso. Queda pendiente el ensayo con
-computadoras físicas distintas.
+Un proveedor Linux ya preparado ejecuta `hivescope serve`. En el equipo de
+reemplazo, `hivescope recover` obtiene y verifica el archivo. Los ensayos
+automatizados utilizan espacios de nombres de red separados en un mismo núcleo
+Linux e incluyen el reinicio del proveedor tras la revocación. La preparación
+mediante un comando público y el ensayo con computadoras físicas distintas
+siguen pendientes.
 [Procedimiento y criterios de aceptación](readiness.md)
 
 **Aceptación.** Apagar el equipo original. Con el paquete de recuperación, su

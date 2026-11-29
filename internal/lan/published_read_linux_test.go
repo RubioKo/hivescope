@@ -9,6 +9,7 @@ import (
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/binary"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -34,6 +35,13 @@ func TestPublishedPairDamageAndRevokedAccess(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir, storeID := filepath.Join(t.TempDir(), "provider"), [32]byte{4}
+	if missing, err := OpenRecoveryProvider(dir, storeID, a, writer); err == nil {
+		missing.Close()
+		t.Fatal("recovery initialized a missing store")
+	}
+	if _, err := os.Lstat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unexpected result for missing store path: %v", err)
+	}
 	limits := grantstore.UploadLimits{MaxRequests: 1, HostBytes: 64 << 20, AgreementBytes: 64 << 20, RequesterBytes: 64 << 20}
 	p, err := CreateUploadProvider(dir, storeID, a, writer, limits)
 	if err != nil {
@@ -82,6 +90,31 @@ func TestPublishedPairDamageAndRevokedAccess(t *testing.T) {
 	if err := p.LoadGrant(grantTestRecord(a, recovery, 7, authoritySigner)); err != nil {
 		t.Fatal(err)
 	}
+	reserved, stored, err := p.UploadAccounting()
+	if err != nil || reserved != 0 || stored == 0 {
+		t.Fatalf("unexpected committed accounting: reserved=%d stored=%d err=%v", reserved, stored, err)
+	}
+	if err := p.Close(); err != nil {
+		t.Fatal(err)
+	}
+	serving, err := OpenRecoveryProvider(dir, storeID, a, writer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p = serving
+	// The enrolled uploader still has no upload authority on a recovery listener.
+	for op, request := range map[byte][]byte{reserveOp: m[:], statusOp: ref[:], finalizeOp: ref[:], cancelOp: ref[:]} {
+		state, code := p.admitUpload(writer, op, request, sign)
+		if code != 2 || state != (grantstore.UploadState{}) {
+			t.Fatalf("upload operation %x returned state %d and error %d", op, state.Code, code)
+		}
+	}
+	if w, state, code := p.beginPut(writer, append(ref[:], objectKind)); code != 2 || w != nil || state != (grantstore.UploadState{}) {
+		t.Fatalf("recovery accepted PUT or disclosed upload state: state=%d error=%d", state.Code, code)
+	}
+	if r, s, err := p.UploadAccounting(); err != nil || r != reserved || s != stored {
+		t.Fatalf("recovery changed committed accounting: reserved=%d stored=%d err=%v", r, s, err)
+	}
 	// Damage only the catalog while preserving its recorded length.
 	sealedCatalog[0] ^= 1
 	if err := os.WriteFile(filepath.Join(dir, "item-1-1"), sealedCatalog, 0600); err != nil {
@@ -92,7 +125,7 @@ func TestPublishedPairDamageAndRevokedAccess(t *testing.T) {
 		assertRefusal(kind, locator, recoverySigner, 7)
 	}
 	assertRefusal(catalogKind, object.Locator, recoverySigner, 2)
-	if err := p.LoadGrant(grantTestRecord(a, [32]byte{}, 8, authoritySigner)); err != nil {
+	if err := p.applyGrant(grantTestRecord(a, [32]byte{}, 8, authoritySigner), true); err != nil {
 		t.Fatal(err)
 	}
 	if err := p.Close(); err != nil {

@@ -39,7 +39,7 @@ func TestIsolatedRecoveryRole(t *testing.T) {
 		runIsolatedOwner(t, string(isolatedPassphrase(t, bufio.NewReader(os.Stdin))))
 	case "revoking-owner":
 		runIsolatedRevokingOwner(t)
-	case "provider", "reopened-provider", "revoked-provider", "cli-provider":
+	case "provider", "reopened-provider", "revoked-provider":
 		runIsolatedProvider(t, role)
 	case "replacement":
 		runIsolatedReplacement(t)

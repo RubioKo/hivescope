@@ -1,4 +1,4 @@
-<!-- docs-pair: readiness; revision: 25 -->
+<!-- docs-pair: readiness; revision: 26 -->
 
 [English](readiness.md) | [Español](../es/readiness.md) | [Index](README.md)
 
@@ -25,6 +25,55 @@ A Linux trial repeats both cases under separate user IDs after the owner exits.
 After revocation and a provider restart, the same replacement retains its
 recovered file and receives zero bytes on each new catalog and object read.
 Recovery on a separate physical computer remains part of the LAN trial.
+
+## Start the prepared provider
+
+On the first computer, use the Linux account that owns the prepared snapshot.
+It needs an existing SQLite store with the committed catalog and object, the
+agreement's public enrollment, and the provider identity in its desktop keyring.
+The virtual LAN trial creates these for synthetic data. A public command to
+provision a new provider or back up a user's file is still pending.
+
+Build from the repository root with Go 1.26 or later, cgo, a C compiler,
+`pkg-config` and the development files for SQLite 3 and libsecret. Unlock the
+provider's GNOME login keyring in the same desktop session. Use the profile
+directory and the explicit LAN IPv4 address and TCP port recorded in the
+recovery package. The example assumes that address belongs to this computer
+and is reachable from the replacement.
+
+```sh
+CGO_ENABLED=1 go build -mod=readonly -o hivescope ./cmd/hivescope
+./hivescope serve --profile "$HOME/hivescope-provider" --listen 192.168.1.20:4001
+```
+
+Wait for `Provider ready.` and leave the command running while the replacement
+recovers the file. Press Ctrl+C to stop. The listener can release committed
+items to authorized readers and accept grant changes signed by the folder
+authority, including revocation. It refuses upload operations. If the keyring
+is locked or unavailable, unlock it locally before restarting the command.
+
+### Contents of the prepared profile
+
+The directory passed to `--profile` contains the existing `store/` and a
+`provider.json` enrollment file. The provider account owns the private
+directories and file. Use mode `0700` for the directories and `0600` for
+`provider.json`. The parser accepts a regular file of up to 4,096 bytes,
+with one link and exactly the fields below. The values must match the
+original enrollment.
+
+| Field | Value |
+| --- | --- |
+| `version` | JSON number `1`. |
+| `store_id` | The original 32-byte store identifier as 64 lowercase hexadecimal characters. |
+| `provider_key`, `authority_key`, `uploader_key` | Three distinct 32-byte Ed25519 public keys, each as 64 lowercase hexadecimal characters. |
+| `folder_id`, `agreement_id` | Each 16-byte identifier as 32 lowercase hexadecimal characters. |
+| `start`, `expiry` | RFC 3339 UTC strings ending in `Z`, preserving the original dates and fractional seconds. |
+
+The provider's private identity lives in the GNOME Secret Service collection
+`/org/freedesktop/secrets/collection/login`. Provision this collection with a
+nonempty password. The command checks the identity against `provider_key`.
+The replacement computer needs only its recovery package and passphrase.
+[Identity custody and keyring attributes](identity-custody.md)
 
 ## Run the recovery command
 
@@ -306,7 +355,9 @@ encoders. The provider, requester and replacement run on one host.
 ### Recover after the owner process exits
 
 Run `bash scripts/test-recovery-processes.sh` on Linux with the Go dependencies
-cached, cgo, SQLite development files, `ip`, `setpriv` and Python 3. Run it as
+cached, cgo, SQLite and libsecret development files, `pkg-config`, `ip`,
+`setpriv`, Python 3, `dbus-run-session`, `gnome-keyring-daemon`, `secret-tool`
+and `gdbus`. Run it as
 an ordinary user with access to noninteractive sudo. The observer starts the
 owner, provider and replacement under three different unprivileged user IDs.
 The client and provider use different IPv4 addresses in separate network
@@ -340,11 +391,16 @@ again, including the final byte of the second block. All processes share one
 Linux kernel.
 [Trial script](../../scripts/test-recovery-processes.sh) · [Replacement process](../../internal/conformance/isolated_recovery_linux_test.go)
 
-The same script also runs the compiled `hivescope recover` command in a
-pseudoterminal. It tests a wrong passphrase, cancellation with Ctrl+C, and
-an existing destination. It checks that the passphrase stays out of the
-terminal output and that echo is restored. With the correct passphrase and
-a fresh destination, the result must match all 4,194,305 original bytes.
+In a separate case the script runs the compiled `hivescope serve` and
+`hivescope recover` on opposite sides of the virtual Ethernet link. The
+provider reopens the prepared store with its own GNOME keyring. The client
+runs in a pseudoterminal. It exercises a wrong passphrase, Ctrl+C and an
+existing destination, and checks that the passphrase stays hidden and echo
+returns. With the correct passphrase and a new destination, all 4,194,305
+bytes must match. After revocation and a provider restart, a new recovery
+attempt must fail and the saved copy must remain intact. The script then
+locks the keyring and checks that the provider stops and cannot start again
+while locked. Two physical machines are still needed to test the hardware LAN.
 
 ### Save at a chosen destination
 

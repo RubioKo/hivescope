@@ -9,6 +9,8 @@
 - Added documentation checks; no storage or AI software is released.
 - Added the `hivescope recover` desktop command to restore one encrypted snapshot
   from an enrolled LAN provider to a new local file using a hidden passphrase prompt.
+- Added `hivescope serve` for Linux providers to reopen a prepared store and
+  make its committed snapshot available to an authorized replacement over the LAN.
 
 - Se definieron el diseño y la hoja de ruta de la red comunitaria P2P HiveScope.
 - Se añadieron documentación y reglas de contribución equivalentes en inglés y español.
@@ -18,3 +20,5 @@
 - Se añadió el comando de escritorio `hivescope recover` para recuperar una copia
   cifrada desde un proveedor registrado en la LAN y guardarla en un archivo nuevo.
   La contraseña se introduce en una terminal con el eco desactivado.
+- Se añadió `hivescope serve` para que un proveedor Linux pueda reabrir su
+  almacén y entregar la copia guardada a un equipo autorizado en la red local.

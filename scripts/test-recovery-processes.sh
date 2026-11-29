@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-only
-# Run on Linux as an unprivileged observer with noninteractive sudo, iproute2, setpriv and Python 3.
+# Run on Linux with noninteractive sudo, iproute2, setpriv, Python 3 and GNOME Secret Service.
 set -euo pipefail
 umask 077
 
@@ -20,6 +20,7 @@ cleanup() {
   local result=$?
   trap - EXIT
   set +e
+  exec 3>&-  # Release the observer's control pipe even if a peer failed.
   if [[ -n "$provider_pid" ]]; then
     # The provider also has a test timeout if its peer exits early.
     wait "$provider_pid"
@@ -54,11 +55,13 @@ done
 
 GOPROXY=off go test -mod=readonly -c -o "$work/conformance.test" ./internal/conformance
 CGO_ENABLED=0 GOPROXY=off go build -mod=readonly -o "$work/hivescope" ./cmd/hivescope
+CGO_ENABLED=1 GOPROXY=off go build -mod=readonly -o "$work/hivescope-provider" ./cmd/hivescope
 install -m 0444 scripts/test-recovery-terminal.py "$work/test-recovery-terminal.py"
+install -m 0444 scripts/test-serving-process.py "$work/test-serving-process.py"
 test_name=TestIsolatedRecoveryRole
 "$work/conformance.test" -test.list "^$test_name$" | grep -Fxq "$test_name"
 chmod 0711 "$work"
-chmod 0555 "$work/conformance.test" "$work/hivescope"
+chmod 0555 "$work/conformance.test" "$work/hivescope" "$work/hivescope-provider"
 for namespace in "$client_namespace" "$provider_namespace"; do
   sudo -n ip netns add "$namespace"
   namespaces+=("$namespace")
@@ -126,6 +129,12 @@ run_case() {
   local name=$1 bytes=$2 root="$work/$1"
   local owner_uid=$3 provider_uid=$(($3 + 1)) replacement_uid=$(($3 + 2))
   local observer="$root/observer" owner="$root/owner" provider="$root/provider" replacement="$root/replacement"
+  # The desktop keyring needs a named account. Give it a distinct,
+  # unprivileged UID with a fresh HOME, XDG directories and session bus.
+  if [[ "$name" == cli ]]; then
+    provider_uid=$(id -u nobody)
+    (( provider_uid != 0 && provider_uid != EUID ))
+  fi
   mkdir -m 0711 "$root"
   mkdir -m 0700 "$observer" "$observer/owner" "$observer/provider"
   sudo -n install -d -m 0700 -o "$owner_uid" -g "$owner_uid" "$owner"
@@ -155,12 +164,31 @@ run_case() {
   as_identity "$owner_uid" "$owner_uid" "$owner" cat snapshot.hsrp |
     as_identity "$replacement_uid" "$replacement_uid" "$replacement" sh -c 'cat >snapshot.hsrp'
   if [[ "$name" == cli ]]; then
-    start_provider cli-provider "$provider_uid" "$provider" "$observer/recovery.log"
-    as_identity "$replacement_uid" "$replacement_uid" "$replacement" \
-      python3 -I "$work/test-recovery-terminal.py" "$work/hivescope" <"$observer/passphrase"
-    finish_provider "$observer/recovery.log"
+    local log="$observer/serve.log" session="$root/keyring-session"
+    sudo -n install -d -m 0700 -o "$provider_uid" -g "$provider_uid" "$session"
+    as_identity "$provider_uid" "$provider_uid" "$session" mkdir -m 0700 runtime
+    mkfifo -m 0600 "$observer/serve.input"
+    : >"$log"
+    peer_namespace="$provider_namespace" as_identity "$provider_uid" "$provider_uid" "$session" \
+      env XDG_RUNTIME_DIR="$session/runtime" XDG_DATA_HOME="$session/data" XDG_CONFIG_HOME="$session/config" \
+      timeout -k 3s 90s dbus-run-session -- python3 -I "$work/test-serving-process.py" "$work/hivescope-provider" "$provider" \
+      <"$observer/serve.input" >"$log" 2>&1 &
+    provider_pid=$!
+    {
+      wait_for_line "$provider_pid" 'Serve CLI ready.' "$log"
+      as_identity "$replacement_uid" "$replacement_uid" "$replacement" python3 -I \
+        "$work/test-recovery-terminal.py" "$work/hivescope" <"$observer/passphrase" 3>&-
+      compare_restored "$replacement_uid" "$replacement" "$observer/reference.bin" 'selected file.bin' 3>&-
+      role revoking-owner "$owner_uid" "$owner_uid" "$owner" </dev/null 3>&-
+      printf 'restart\n' >&3
+      wait_for_line "$provider_pid" 'Serve CLI restarted.' "$log"
+      as_identity "$replacement_uid" "$replacement_uid" "$replacement" python3 -I \
+        "$work/test-recovery-terminal.py" "$work/hivescope" revoked <"$observer/passphrase" 3>&-
+      printf 'lock\n' >&3
+    } 3>"$observer/serve.input"
+    finish_provider "$log"
     compare_restored "$replacement_uid" "$replacement" "$observer/reference.bin" 'selected file.bin'
-    printf 'Recovery CLI passed: hidden prompt, two virtual LAN hosts, %d bytes verified.\n' "$bytes"
+    printf 'Serve and recover CLI passed: two virtual LAN hosts, %d bytes verified; revoked read denied after restart; locked vault closed the provider.\n' "$bytes"
     return
   fi
   start_provider reopened-provider "$provider_uid" "$provider" "$observer/recovery.log"

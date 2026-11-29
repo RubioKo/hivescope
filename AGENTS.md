@@ -8,7 +8,8 @@ Spanish guidance: [contribution guide](docs/es/contributing.md) and
 
 ## Current scope
 
-HiveScope has a one-file recovery CLI, offline Go tests and a virtual LAN trial.
+HiveScope has commands to serve a prepared Linux store and recover one file,
+offline Go tests and a virtual LAN trial.
 Use the bilingual roadmap to
 distinguish proposals from shipped features and measured results. The first
 prototype targets recovery of one encrypted file on a replacement device.

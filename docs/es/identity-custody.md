@@ -1,4 +1,4 @@
-<!-- docs-pair: identity-custody; revision: 1 -->
+<!-- docs-pair: identity-custody; revision: 2 -->
 
 [English](../en/identity-custody.md) | [Español](identity-custody.md) | [Índice](README.md)
 
@@ -122,6 +122,29 @@ pendientes con nombres opacos en un directorio privado. Recibir las contraseñas
 de exportación mediante una entrada local oculta. Excluir secretos de los
 argumentos, variables de entorno, informes de fallos y registros. El ensayo no
 protege frente a un proceso que ya controle la cuenta desbloqueada del propietario.
+
+### Identidad del proveedor en primer plano en Linux
+
+Para el primer comando `serve`, el operador elige un perfil privado existente,
+una dirección IPv4 local concreta y un puerto. El registro de inscripción
+identifica el acuerdo, el proveedor, el propietario de la carpeta que firma los
+permisos, el dispositivo que sube las copias y el almacén. Antes de escuchar,
+el proveedor reabre el índice SQLite y comprueba su inscripción y el estado
+persistente del permiso. Sirve los elementos ya confirmados y acepta cambios
+de permiso firmados por la autoridad, incluida la revocación. Las nuevas subidas
+siguen deshabilitadas.
+
+El proveedor utiliza libsecret en la sesión del operador. Desbloquea la colección
+cifrada `login` antes de arrancar. El perfil requiere una única entrada con los
+atributos `application=hivescope` y `provider` igual a la clave pública del
+proveedor en hexadecimal minúsculo. El valor secreto es su semilla Ed25519 de
+32 bytes, codificada con 64 caracteres hexadecimales minúsculos. La herramienta
+de inscripción debe guardarla directamente en la bóveda. Evita incluirla en
+archivos JSON, argumentos de terminal o variables de entorno. El comando verifica
+la clave pública derivada al arrancar y consulta la bóveda al aceptar conexiones.
+Si detecta que la bóveda está bloqueada o inaccesible, deja de servir. Cuando
+el bloqueo de pantalla de tu escritorio deja abierta la bóveda, detén el comando
+antes de ausentarte. [Búsqueda en la colección y comportamiento del bloqueo](https://gnome.pages.gitlab.gnome.org/libsecret/method.Collection.search_sync.html)
 
 ## Recuperar la facultad de administrar
 

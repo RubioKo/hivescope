@@ -1,4 +1,4 @@
-<!-- docs-pair: home; revision: 20 -->
+<!-- docs-pair: home; revision: 21 -->
 
 English | [Español](README.es.md)
 
@@ -11,10 +11,17 @@ world. If you need to protect a folder, run your own software or keep a server o
 for your community, the app will look for computers that can help. If you want to lend
 resources, you choose what to share, how much and when. The computers coordinate the work.
 
-**The first desktop command recovers one encrypted file from a provider on your
-local network.** On the replacement computer, choose your recovery package and
-a new filename in an existing private folder. If `hivescope` is on your
-`PATH`, run this in a terminal.
+**The desktop prototype recovers one encrypted file across a local network.**
+On a prepared Linux provider, unlock the provider's login keyring, then start
+`hivescope serve` with its existing profile and the LAN address recorded in the
+recovery package. For example, this provider uses `192.168.1.20:4001`.
+
+```shell
+hivescope serve --profile "$HOME/hivescope-provider" --listen 192.168.1.20:4001
+```
+
+On the replacement computer, choose your recovery package and a new filename
+in an existing private folder.
 
 ```shell
 hivescope recover --package "snapshot.hsrp" --destination "restored/lecture.wav"
@@ -27,11 +34,12 @@ command before it contacts the provider. An existing destination stays intact.
 After the provider confirms revocation and restarts, the old package receives
 zero bytes of either the catalog or the file.
 
-This prototype requires a reachable provider that already holds the encrypted
-snapshot and accepts your read grant. The automated Linux trial uses a virtual
-LAN. A trial with two physical computers is still pending. Private computing
-and service hosting are future milestones.
-[Build and use the recovery command](docs/en/readiness.md#run-the-recovery-command) · [Project vision](docs/en/vision.md) · [Roadmap](docs/en/roadmap.md)
+The provider must already hold the encrypted snapshot and recognize the
+package's read grant. The automated trial prepares a synthetic snapshot and
+uses two virtual LAN hosts on one Linux machine. Public setup tools and a
+trial on two physical computers are pending. Private computing and service
+hosting are future milestones.
+[Run the provider and recovery commands](docs/en/readiness.md#start-the-prepared-provider) · [Project vision](docs/en/vision.md) · [Roadmap](docs/en/roadmap.md)
 
 ![A world map connects three scenes. A traveler opens a private folder on a phone, a creator works on a laptop and a volunteer offers resources from a desktop.](assets/story/worldwide-network.jpg)
 

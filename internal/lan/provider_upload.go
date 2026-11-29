@@ -15,10 +15,11 @@ import (
 )
 
 type uploadAdmission struct {
-	store  *grantstore.Store
-	writer [32]byte
-	limits grantstore.UploadLimits
-	opened time.Time // wall and monotonic readings from the trusted trial clock
+	store        *grantstore.Store
+	writer       [32]byte
+	limits       grantstore.UploadLimits
+	opened       time.Time // wall and monotonic readings from the trusted trial clock
+	recoveryOnly bool      // serve committed reads and signed grant updates
 
 	streamMu sync.Mutex
 	byPeer   map[[32]byte]int
@@ -61,6 +62,19 @@ func CreateUploadProvider(dir string, storeID [32]byte, agreement CatalogAgreeme
 // Host limits may be changed locally when reopening, including pausing new work.
 func OpenUploadProvider(dir string, storeID [32]byte, agreement CatalogAgreement, uploader [32]byte, limits grantstore.UploadLimits) (*ReadProvider, error) {
 	return openUploadProvider(dir, storeID, agreement, uploader, limits, false)
+}
+
+// OpenRecoveryProvider reopens an enrolled store for recovery. The original
+// uploader key binds the existing index to its agreement. Upload operations
+// are disabled even for that uploader. Signed grant updates, including a
+// pending revocation's exact retry, use the normal durable grant path.
+func OpenRecoveryProvider(dir string, storeID [32]byte, agreement CatalogAgreement, uploader [32]byte) (*ReadProvider, error) {
+	p, err := OpenUploadProvider(dir, storeID, agreement, uploader, grantstore.UploadLimits{})
+	if err != nil {
+		return nil, err
+	}
+	p.upload.recoveryOnly = true
+	return p, nil
 }
 
 func openUploadProvider(dir string, id [32]byte, a CatalogAgreement, uploader [32]byte, limits grantstore.UploadLimits, create bool) (*ReadProvider, error) {
@@ -201,7 +215,7 @@ func (p *ReadProvider) admitUpload(peer [32]byte, op byte, request []byte, sign 
 }
 
 func (p *ReadProvider) checkUploader(peer [32]byte) byte {
-	if p.upload == nil || peer != p.upload.writer {
+	if p.upload == nil || p.upload.recoveryOnly || peer != p.upload.writer {
 		return 2
 	}
 	if p.offline {

@@ -12,7 +12,7 @@ import termios
 import time
 
 
-def run_at_terminal(binary, destination, passphrase, *, package="snapshot.hsrp", interrupt=None):
+def run_at_terminal(binary, destination, passphrase, *, package="snapshot.hsrp", interrupt=None, revoked=False):
     master, terminal = os.openpty()
     before = termios.tcgetattr(terminal)
     output = bytearray()
@@ -54,6 +54,8 @@ def run_at_terminal(binary, destination, passphrase, *, package="snapshot.hsrp",
                 raise RuntimeError("the recovery command did not restore the terminal")
             if passphrase in output:
                 raise RuntimeError("the recovery command exposed the passphrase")
+            if revoked and b"the provider denied the read" not in output:
+                raise RuntimeError("recovery did not report an authenticated read denial")
             return child.returncode, b"File recovered." in output
     finally:
         os.close(master)
@@ -65,6 +67,15 @@ def main():
     passphrase = sys.stdin.buffer.readline().removesuffix(b"\n")
     if not passphrase:
         raise RuntimeError("missing synthetic passphrase")
+    if sys.argv[2:] == ["revoked"]:
+        before = set(Path(".").iterdir())
+        destination = Path("after revocation.bin")
+        if destination in before:
+            raise RuntimeError("the negative control needs a fresh destination")
+        status, reported = run_at_terminal(binary, destination, passphrase, revoked=True)
+        if status == 0 or reported or set(Path(".").iterdir()) != before:
+            raise RuntimeError("a revoked recovery succeeded or left files behind")
+        return
     destination = Path("selected file.bin")
     fifo = Path("package.fifo")
     os.mkfifo(fifo, 0o600)

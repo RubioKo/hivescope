@@ -1,4 +1,4 @@
-<!-- docs-pair: home; revision: 20 -->
+<!-- docs-pair: home; revision: 21 -->
 
 [English](README.md) | Español
 
@@ -12,10 +12,18 @@ tu propio software o mantener un servidor para tu comunidad, la aplicación busc
 equipos que puedan ayudarte. Si quieres prestar recursos, eliges qué compartes, cuánto
 y cuándo. Las máquinas se encargan de coordinarlo.
 
-**El primer comando de escritorio recupera un archivo cifrado desde un proveedor
-de tu red local.** En el equipo de reemplazo, elige tu paquete de recuperación y
-un nombre nuevo en una carpeta privada existente. Por ejemplo, si `hivescope`
-está disponible en tu terminal, ejecuta lo siguiente.
+**El prototipo de escritorio recupera un archivo cifrado a través de la red local.**
+En un proveedor Linux ya preparado, desbloquea el llavero de inicio de sesión
+y ejecuta `hivescope serve` con su perfil existente y la dirección de la red
+local que figura en el paquete de recuperación. En el ejemplo, el proveedor
+usa `192.168.1.20:4001`.
+
+```shell
+hivescope serve --profile "$HOME/hivescope-provider" --listen 192.168.1.20:4001
+```
+
+En el equipo de reemplazo, elige tu paquete de recuperación y un nombre nuevo
+en una carpeta privada existente.
 
 ```shell
 hivescope recover --package "snapshot.hsrp" --destination "restored/lecture.wav"
@@ -29,11 +37,12 @@ de destino ya existe, se conserva intacto. Cuando el proveedor confirma la
 revocación y se reinicia, el paquete antiguo recibe cero bytes tanto del
 catálogo como del archivo.
 
-El prototipo requiere un proveedor accesible que ya guarde la copia cifrada y
-acepte tu permiso de lectura. El ensayo automatizado en Linux utiliza una red
-local virtual. La prueba con dos computadoras físicas sigue pendiente. El
-cómputo privado y el alojamiento de servicios son hitos posteriores.
-[Compilar y usar el comando de recuperación](docs/es/readiness.md#ejecutar-el-comando-de-recuperación) · [Visión del proyecto](docs/es/vision.md) · [Hoja de ruta](docs/es/roadmap.md)
+El proveedor debe guardar la copia cifrada y reconocer el permiso de lectura
+del paquete. El ensayo automatizado prepara una copia sintética y utiliza dos
+equipos virtuales conectados en una sola máquina Linux. Quedan pendientes las
+herramientas públicas de preparación y el ensayo con dos computadoras físicas.
+El cómputo privado y el alojamiento de servicios son hitos posteriores.
+[Ejecutar el proveedor y recuperar un archivo](docs/es/readiness.md#iniciar-el-proveedor-ya-preparado) · [Visión del proyecto](docs/es/vision.md) · [Hoja de ruta](docs/es/roadmap.md)
 
 ![Un mapa mundial conecta tres escenas. Una viajera abre una carpeta privada en su celular, otra persona trabaja en su portátil y una voluntaria ofrece recursos desde su computadora de escritorio.](assets/story/worldwide-network.jpg)
 
