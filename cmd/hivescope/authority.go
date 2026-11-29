@@ -14,7 +14,7 @@ const exportAuthorityUsage = "Usage: hivescope export-authority --profile OWNER_
 const restoreAuthorityUsage = "Usage: hivescope restore-authority --backup FILE --agreement CONFIRMED_JSON --profile NEW_DIRECTORY\n" +
 	"Restore administrative authority using your independently saved public agreement."
 const revokeAccessUsage = "Usage: hivescope revoke-access --profile DIRECTORY --provider IPv4:PORT --owner-grant FILE --provider-grant FILE\n" +
-	"Revoke agreement read access using the owner's and provider's latest signed records."
+	"Use the provider's latest signed record and the owner's latest signed grant, even if its receipt is pending."
 
 func runAuthority(command string, args []string, out, diagnostics io.Writer) int {
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
@@ -33,7 +33,7 @@ func runAuthority(command string, args []string, out, diagnostics io.Writer) int
 	case "revoke-access":
 		usage, success = revokeAccessUsage, "Revocation confirmed."
 		flags.StringVar(&endpoint, "provider", "", "enrolled provider's LAN endpoint")
-		flags.StringVar(&ownerGrant, "owner-grant", "", "last known signed owner grant")
+		flags.StringVar(&ownerGrant, "owner-grant", "", "latest grant signed by the owner, including a pending update")
 		flags.StringVar(&providerGrant, "provider-grant", "", "latest signed grant from the provider operator")
 	}
 	err := flags.Parse(args)

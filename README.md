@@ -29,8 +29,9 @@ becomes confirmed when the fingerprint and the original terms match.
 
 If you lose the owner's computer, a separate encrypted authority backup lets you
 revoke read access from a new Linux profile. Create it with `export-authority` after
-confirmation. Keep the public agreement and latest acknowledged signed grant
-independently. The authority backup gives you administrative control of that agreement.
+confirmation. Keep the public agreement independently and save each new signed
+grant before sending it. You will need the latest one even if the provider
+has yet to acknowledge it. The authority backup gives you administrative control of that agreement.
 File recovery uses its own package and passphrase.
 [Restore administrative access and revoke a reader](docs/en/readiness.md#restore-administrative-access)
 

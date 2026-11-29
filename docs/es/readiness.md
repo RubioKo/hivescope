@@ -143,8 +143,8 @@ mkdir -m 700 "$HOME/hivescope-backups"
 Introduce dos veces una contraseña robusta y distinta. La terminal oculta lo
 que escribes. Guarda la copia cifrada fuera de línea y la contraseña por
 separado. Conserva una copia independiente y de confianza de
-`$HOME/hivescope-owner/confirmed.json` y, cada vez que el proveedor confirme un
-cambio, los bytes exactos del permiso firmado.
+`$HOME/hivescope-owner/confirmed.json`. Cada vez que firmes un cambio de
+permiso, guarda sus bytes exactos antes de enviarlo al proveedor.
 
 En la nueva cuenta o computadora Linux, desbloquea su llavero de GNOME. Lleva
 la copia cifrada y el acuerdo público de confianza a ese equipo e indica sus
@@ -162,10 +162,11 @@ archivo hace falta el paquete de lectura independiente. Mantén un único perfil
 activo para emitir cambios administrativos.
 
 Para revocar, consigue dos registros binarios del acuerdo confirmado.
-El propietario aporta el último permiso firmado que le confirmó el proveedor.
+El propietario aporta el permiso firmado más reciente, incluso si aún espera
+su confirmación.
 El operador de confianza del proveedor aporta el último registro firmado de su
-almacén. En el ensayo sintético, el propietario guarda los 198 bytes exactos al
-recibir la confirmación. El operador detiene al proveedor. Si no hay una
+almacén. En el ensayo sintético, el archivo del propietario contiene los 198
+bytes exactos del permiso firmado. El operador detiene al proveedor. Si no hay una
 revocación pendiente, abre `store/grants.sqlite` en modo de solo lectura,
 extrae el campo binario `record`
 de la fila `id=1` de la tabla `enrollment` y entrega únicamente esos bytes.

@@ -31,8 +31,9 @@ queda confirmado cuando coinciden la huella y los términos originales.
 
 Si pierdes el equipo del propietario, una copia cifrada de la clave de autoridad
 te permite revocar el acceso de lectura desde un perfil Linux nuevo. Créala con
-`export-authority` tras confirmar el acuerdo. Conserva por separado el acuerdo público
-y el último permiso firmado que confirmó el proveedor. Esta copia permite administrar
+`export-authority` tras confirmar el acuerdo. Conserva por separado el acuerdo
+público y guarda cada permiso firmado antes de enviarlo. Necesitarás el último
+aunque el proveedor todavía no lo haya confirmado. Esta copia permite administrar
 ese acuerdo. La recuperación de archivos utiliza su propio paquete y contraseña.
 [Recuperar la administración y revocar un permiso](docs/es/readiness.md#recuperar-la-administración)
 

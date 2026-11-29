@@ -133,8 +133,8 @@ mkdir -m 700 "$HOME/hivescope-backups"
 
 Enter a separate strong passphrase twice at the hidden prompts. Keep the
 encrypted backup offline and its passphrase separately. Save an independent,
-trusted copy of `$HOME/hivescope-owner/confirmed.json` and retain the exact
-signed grant bytes each time the provider acknowledges a change.
+trusted copy of `$HOME/hivescope-owner/confirmed.json`. Whenever you sign a
+grant change, save its exact bytes before sending it to the provider.
 
 On the new Linux account or computer, unlock its GNOME login keyring. Bring
 the encrypted backup and trusted public agreement to this device, then supply
@@ -151,9 +151,10 @@ file contents still requires the separate read package. Keep only one profile
 actively issuing administrative changes.
 
 To revoke, obtain two binary records for the confirmed agreement. The owner
-supplies the last acknowledged signed grant. The trusted provider operator
+supplies the latest signed grant, including a grant still awaiting its
+acknowledgment. The trusted provider operator
 supplies the latest signed record in its store. In the synthetic trial, the
-owner saves the exact 198-byte record after acknowledgment. The operator stops
+owner's file contains the exact 198 bytes of its signed grant. The operator stops
 the provider. With no pending revocation, the operator reads the `record` BLOB
 for `id=1` from the `enrollment` table in `store/grants.sqlite` using a
 read-only connection and transfers just those bytes. If an interruption left

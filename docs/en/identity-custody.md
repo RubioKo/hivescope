@@ -179,8 +179,9 @@ stop the foreground command before leaving a session that keeps its vault open.
 After confirming enrollment, the owner exports an independent, offline **authority backup**
 under a different strong passphrase. Store it separately from the read package
 and keep each passphrase separate from its export. The owner also retains the
-public enrollment fingerprints and latest acknowledged signed grant. Those
-public records identify the authority and its last known generation.
+public enrollment fingerprints and saves each signed grant before delivery.
+The latest signed grant, including one awaiting acknowledgment, identifies the
+last generation the owner issued.
 
 The authority backup is 145 bytes. Its 33-byte header is ASCII `HSAB`, version
 `01`, a fresh random 16-byte salt and a fresh random 12-byte nonce. Use the
@@ -199,14 +200,17 @@ changing the vault. Offline password guessing remains possible for either export
 2. To resume administration after loss, restore that backup in a trusted vault
    and keep one authority writer. Obtain the latest signed grant from the
    provider's trusted local operator and compare it with the owner's last known
-   signed record. Verify both against the pinned authority and scope. If the
-   provider is behind, reconcile using the owner's newer signed record. Resolve
-   conflicting records of equal generation before issuing anything. Generate a
-   change above the highest verified generation. Activation of a fresh read
+   signed record. Verify both against the pinned authority and scope. Resolve
+   conflicting records of equal generation before issuing anything. When revoking
+   access on a lagging provider, send only signed revocations, using the highest
+   verified generation to choose the target. A new change must advance the
+   generation. Activation of a fresh read
    credential also needs the owner's folder read material to make a usable export.
 3. With the read package alone, file recovery may work and administrative changes
-   are unavailable. With the authority backup alone, the owner can revoke a
-   reader and cannot decrypt the file. Losing both copies of an authority seed
+   are unavailable. To revoke a reader, the owner uses the unlocked authority
+   backup as the only secret credential, together with the trusted public agreement
+   and signed grant records. Decrypting the file still requires its read keys.
+   Losing both copies of an authority seed
    prevents further signed changes on that agreement. A compromised authority
    requires closing the agreement locally and enrolling a fresh one.
 
