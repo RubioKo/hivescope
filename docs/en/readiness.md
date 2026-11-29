@@ -384,7 +384,7 @@ independent copy of anything valuable throughout the trial.
    length and digest before publishing to the selected destination. Display
    **recovered** only after successful publication. Compare the output with the
    independent reference.
-5. **Exercise revocation.** In a separate run from the same starting state,
+5. **Exercise revocation.** After the byte comparison passes, keep the same reader open,
    sign the revocation with the folder authority, wait for the provider's
    durable acknowledgment, restart it and unlock its profile. Reconnect to the
    pinned provider. For each locator obtain a new challenge and submit a valid
