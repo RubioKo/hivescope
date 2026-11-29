@@ -6,6 +6,8 @@ package main
 
 /*
 #cgo pkg-config: libsecret-1
+// libsecret exposes its D-Bus object-path accessors under this opt-in.
+#define SECRET_API_SUBJECT_TO_CHANGE
 #include <libsecret/secret.h>
 #include <stdlib.h>
 #include <string.h>
@@ -14,26 +16,21 @@ static gboolean query_provider_vault(const gchar *pin, unsigned char *seed_hex,
                                      GCancellable *cancel) {
 	// Each lookup creates fresh proxies. The command has no GLib main loop
 	// to refresh cached lock state between a handshake and its next poll.
+	GMainContext *context = g_main_context_new();
+	g_main_context_push_thread_default(context);
 	SecretService *service = secret_service_open_sync(SECRET_TYPE_SERVICE,
 		"org.freedesktop.secrets", SECRET_SERVICE_NONE, cancel, NULL);
-	if (service == NULL)
-		return FALSE;
-	// Some libsecret versions allow an environment override of the bus name.
-	if (g_strcmp0(g_dbus_proxy_get_name(G_DBUS_PROXY(service)), "org.freedesktop.secrets") != 0) {
-		g_object_unref(service);
-		return FALSE;
-	}
-
-	SecretCollection *login = secret_collection_for_alias_sync(service, "login", SECRET_COLLECTION_NONE, cancel, NULL);
+	SecretCollection *login = NULL;
 	GList *items = NULL;
 	SecretValue *value = NULL;
 	gboolean ok = FALSE;
-	// GNOME registers the login alias for its persistent login collection.
-	// Reject an alias that resolves to any other collection.
-	if (login == NULL || secret_collection_get_locked(login))
+	// Some libsecret versions allow an environment override of the bus name.
+	if (service == NULL || g_strcmp0(g_dbus_proxy_get_name(G_DBUS_PROXY(service)), "org.freedesktop.secrets") != 0)
 		goto out;
-	const gchar *path = g_dbus_proxy_get_object_path(G_DBUS_PROXY(login));
-	if (!g_str_equal(path, "/org/freedesktop/secrets/collection/login"))
+	// Address GNOME's persistent login collection directly.
+	login = secret_collection_new_for_dbus_path_sync(service, "/org/freedesktop/secrets/collection/login",
+		SECRET_COLLECTION_NONE, cancel, NULL);
+	if (login == NULL || secret_collection_get_locked(login))
 		goto out;
 
 	GHashTable *attributes = g_hash_table_new(g_str_hash, g_str_equal);
@@ -65,7 +62,23 @@ out:
 		secret_value_unref(value);
 	g_list_free_full(items, g_object_unref);
 	g_clear_object(&login);
-	g_object_unref(service);
+	if (service != NULL) {
+		// A key load opens a session; libsecret releases its local key when
+		// unreferenced. Tell the keyring to release the corresponding remote
+		// session as well, even while other lookups keep the same bus alive.
+		const gchar *session = secret_service_get_session_dbus_path(service);
+		if (session != NULL) {
+			GDBusProxy *proxy = G_DBUS_PROXY(service);
+			g_dbus_connection_call(g_dbus_proxy_get_connection(proxy), g_dbus_proxy_get_name(proxy),
+				session, "org.freedesktop.Secret.Session", "Close", NULL, NULL,
+				G_DBUS_CALL_FLAGS_NO_AUTO_START, -1, NULL, NULL, NULL);
+		}
+		g_object_unref(service);
+	}
+	// GDBus can queue cleanup callbacks on the proxy's creating context.
+	while (g_main_context_iteration(context, FALSE)) {}
+	g_main_context_pop_thread_default(context);
+	g_main_context_unref(context);
 	return ok;
 }
 */
