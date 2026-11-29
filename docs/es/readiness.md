@@ -1,4 +1,4 @@
-<!-- docs-pair: readiness; revision: 31 -->
+<!-- docs-pair: readiness; revision: 32 -->
 
 [English](../en/readiness.md) | [Español](readiness.md) | [Índice](README.md)
 
@@ -28,6 +28,7 @@ del propietario. Tras la revocación y el reinicio del proveedor, el mismo
 reemplazo conserva la copia recuperada y recibe cero bytes tanto del catálogo
 como del objeto en las nuevas lecturas. Recuperar el archivo en otra
 computadora física sigue siendo parte del ensayo en red local.
+[Ejecutar el ensayo de recuperación y revocación en una LAN física](physical-lan-trial.md)
 
 ## Dar de alta al propietario en Linux
 

@@ -26,7 +26,8 @@ const usage = "Usage: hivescope recover --package FILE --destination NEW_FILE\n"
 
 const allUsage = initOwnerUsage + "\n\n" + initUsage + "\n\n" + confirmOwnerUsage + "\n\n" +
 	grantReadUsage + "\n\n" + backupUsage + "\n\n" + exportRecoveryUsage + "\n\n" +
-	exportAuthorityUsage + "\n\n" + restoreAuthorityUsage + "\n\n" + revokeAccessUsage + "\n\n" + serveUsage + "\n\n" + usage
+	exportAuthorityUsage + "\n\n" + restoreAuthorityUsage + "\n\n" + revokeAccessUsage + "\n\n" + serveUsage + "\n\n" + usage +
+	"\n\n" + trialUsage + "\n\n" + trialCompareUsage
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -39,6 +40,10 @@ func run(args []string, out, diagnostics io.Writer) int {
 	}
 	if len(args) > 0 {
 		switch args[0] {
+		case "recover", "trial-recovery":
+			return runRecovery(args[0], args[1:], out, diagnostics)
+		case "trial-compare":
+			return runTrialCompare(args[1:], out, diagnostics)
 		case "backup", "export-recovery":
 			return runSnapshot(args[0], args[1:], out, diagnostics)
 		case "grant-read", "export-authority", "restore-authority", "revoke-access":
@@ -53,32 +58,40 @@ func run(args []string, out, diagnostics io.Writer) int {
 			return runServe(args[1:], out, diagnostics)
 		}
 	}
-	if len(args) == 0 || args[0] != "recover" {
-		fmt.Fprintln(diagnostics, allUsage)
-		return 2
+	fmt.Fprintln(diagnostics, allUsage)
+	return 2
+}
+
+func runRecovery(command string, args []string, out, diagnostics io.Writer) int {
+	help := usage
+	trial := command == "trial-recovery"
+	if trial {
+		help = trialUsage
 	}
-	flags := flag.NewFlagSet("recover", flag.ContinueOnError)
+	flags := flag.NewFlagSet(command, flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	pkg := flags.String("package", "", "encrypted HSRP export")
 	dest := flags.String("destination", "", "new local file")
-	err := flags.Parse(args[1:])
+	err := flags.Parse(args)
 	if errors.Is(err, flag.ErrHelp) {
-		fmt.Fprintln(out, usage)
+		fmt.Fprintln(out, help)
 		return 0
 	}
 	if err != nil || *pkg == "" || *dest == "" || flags.NArg() != 0 {
-		fmt.Fprintln(diagnostics, usage)
+		fmt.Fprintln(diagnostics, help)
 		return 2
 	}
-	if err := recoverPackage(*pkg, *dest, diagnostics); err != nil {
+	if err := recoverPackage(*pkg, *dest, trial, out, diagnostics); err != nil {
 		fmt.Fprintln(diagnostics, err)
 		return 1
 	}
-	fmt.Fprintln(out, "File recovered.")
+	if !trial {
+		fmt.Fprintln(out, "File recovered.")
+	}
 	return 0
 }
 
-func recoverPackage(packagePath, destination string, diagnostics io.Writer) error {
+func recoverPackage(packagePath, destination string, trial bool, out, diagnostics io.Writer) error {
 	if runtime.GOOS != "windows" && runtime.GOOS != "linux" {
 		return errors.New("this recovery command requires Linux or Windows")
 	}
@@ -98,7 +111,15 @@ func recoverPackage(packagePath, destination string, diagnostics io.Writer) erro
 		unlocked = true
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 		defer stop()
-		return restore(ctx, pkg, destination, diagnostics)
+		device, _, err := crypto.GenerateEd25519Key(rand.Reader)
+		if err != nil {
+			return errors.New("could not create a local recovery identity")
+		}
+		saved, err := restore(ctx, pkg, device, destination, diagnostics)
+		if err != nil || !trial {
+			return err
+		}
+		return checkTrialRevocation(ctx, pkg, device, saved, os.Stdin, out)
 	})
 	if err != nil && !unlocked {
 		return errors.New("could not unlock the recovery package; check the file and passphrase")
@@ -106,20 +127,17 @@ func recoverPackage(packagePath, destination string, diagnostics io.Writer) erro
 	return err
 }
 
-func restore(ctx context.Context, pkg *storageformat.RecoveryPackage, destination string, diagnostics io.Writer) error {
-	device, _, err := crypto.GenerateEd25519Key(rand.Reader)
-	if err != nil {
-		return errors.New("could not create a local recovery identity")
-	}
+func restore(ctx context.Context, pkg *storageformat.RecoveryPackage, device crypto.PrivKey,
+	destination string, diagnostics io.Writer) (*storageformat.Snapshot, error) {
 	state, err := storageformat.PrepareNewRestore(destination)
 	if errors.Is(err, fs.ErrExist) {
-		return errors.New("destination already exists; choose a new filename")
+		return nil, errors.New("destination already exists; choose a new filename")
 	}
 	if err != nil {
-		return errors.New("choose a new filename in an existing private, writable local directory on a supported filesystem")
+		return nil, errors.New("choose a new filename in an existing private, writable local directory on a supported filesystem")
 	}
-	err = lan.RecoverFileTo(ctx, pkg, device, destination, false, state)
-	return finishRestore(state, err, diagnostics)
+	saved, err := lan.RecoverSnapshotTo(ctx, pkg, device, destination, false, state)
+	return saved, finishRestore(state, err, diagnostics)
 }
 
 func finishRestore(state string, err error, diagnostics io.Writer) error {

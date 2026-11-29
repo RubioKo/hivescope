@@ -1,4 +1,4 @@
-<!-- docs-pair: index; revision: 8 -->
+<!-- docs-pair: index; revision: 9 -->
 
 [English](../en/README.md) | [Español](README.md) | [Inicio del proyecto](../../README.es.md)
 
@@ -15,6 +15,7 @@ una solicitud desde la persona que necesita recursos hasta la máquina que los p
 - [Ofrecer mi equipo](resource-offers.md)
 - [Arquitectura e interfaces](architecture.md)
 - [Diseño y criterios de aceptación del primer prototipo](readiness.md)
+- [Probar la recuperación y la revocación en una LAN física](physical-lan-trial.md)
 - [Identidad, permisos y custodia de claves](identity-custody.md)
 - [Paquete de recuperación y lecturas firmadas](recovery-format.md)
 - [Cómo se identifica y verifica el archivo al recuperarlo](file-catalog.md)

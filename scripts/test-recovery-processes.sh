@@ -20,7 +20,7 @@ cleanup() {
   local result=$?
   trap - EXIT
   set +e
-  exec 3>&-  # Release the observer's control pipe even if a peer failed.
+  exec 3>&- 4>&-  # Release the observer's control pipes even if a peer failed.
   if [[ -n "$provider_pid" ]]; then
     # The provider also has a test timeout if its peer exits early.
     wait "$provider_pid"
@@ -129,6 +129,16 @@ compare_restored() {
   as_identity "$uid" "$uid" "$profile" cat -- "$filename" | cmp -- "$reference" -
 }
 
+compare_trial_recovery() {
+  local uid=$1 replacement=$2 observer=$3 bytes=$4
+  # The observer receives a fresh copy of the actual destination each time;
+  # the replacement has no access to this directory or its reference.
+  as_identity "$uid" "$uid" "$replacement" cat -- trial.bin |
+    tee "$observer/observed.bin" | cmp -- "$observer/reference.bin" -
+  "$work/hivescope" trial-compare --reference "$observer/reference.bin" --recovered "$observer/observed.bin" |
+    grep -Fx "Identical: $bytes bytes"
+}
+
 keyring_command() {
   local uid=$1 gid=$2 profile=$3
   shift 3
@@ -162,6 +172,13 @@ prepare_restored_authority() {
     keyring_command "$admin_uid" "$admin_uid" "$admin" python3 -I "$trial" restore "$work/hivescope-provider"
 }
 
+revoke_restored_authority() {
+  local uid=$1 root=$2
+  keyring_command "$uid" "$uid" "$root/admin" "$work/hivescope-provider" revoke-access \
+    --profile restored --provider 192.0.2.2:4001 --owner-grant owner.grant --provider-grant provider.grant \
+    <"$root/observer/admin-vault-password" | grep -Fx 'Revocation confirmed.'
+}
+
 run_case() {
   local name=$1 bytes=$2 root="$work/$1"
   local owner_uid=$3 provider_uid=$(($3 + 1)) replacement_uid=$(($3 + 2))
@@ -169,12 +186,14 @@ run_case() {
   local observer="$root/observer" owner="$root/owner" provider="$root/provider" replacement="$root/replacement"
   # The desktop keyring needs a named account. Give it a distinct,
   # unprivileged UID with a fresh HOME, XDG directories and session bus.
-  if [[ "$name" == cli ]]; then
-    provider_uid=$(id -u nobody)
-    (( provider_uid != 0 && provider_uid != EUID ))
-  elif [[ "$name" == multiblock ]]; then
+  if [[ "$name" == multiblock || "$name" == cli ]]; then
     owner_uid=$(id -u games)
     admin_uid=$(id -u nobody)
+    if [[ "$name" == cli ]]; then
+      provider_uid=$(id -u nobody)
+      admin_uid=$(id -u daemon)
+      (( provider_uid != 0 && provider_uid != EUID && provider_uid != owner_uid && provider_uid != admin_uid ))
+    fi
     (( owner_uid != 0 && admin_uid != 0 && owner_uid != admin_uid && owner_uid != EUID && admin_uid != EUID ))
   fi
   mkdir -m 0711 "$root"
@@ -205,6 +224,9 @@ run_case() {
   sudo -n install -d -m 0700 -o "$replacement_uid" -g "$replacement_uid" "$replacement"
   as_identity "$owner_uid" "$owner_uid" "$owner" cat snapshot.hsrp |
     as_identity "$replacement_uid" "$replacement_uid" "$replacement" sh -c 'cat >snapshot.hsrp'
+  if [[ "$name" == multiblock || "$name" == cli ]]; then
+    prepare_restored_authority "$owner_uid" "$provider_uid" "$admin_uid" "$root"
+  fi
   if [[ "$name" == cli ]]; then
     local log="$observer/serve.log" session="$root/keyring-session"
     sudo -n install -d -m 0700 -o "$provider_uid" -g "$provider_uid" "$session"
@@ -221,9 +243,33 @@ run_case() {
       as_identity "$replacement_uid" "$replacement_uid" "$replacement" python3 -I \
         "$work/test-recovery-terminal.py" "$work/hivescope" <"$observer/passphrase" 3>&-
       compare_restored "$replacement_uid" "$replacement" "$observer/reference.bin" 'selected file.bin' 3>&-
-      role revoking-owner "$owner_uid" "$owner_uid" "$owner" </dev/null 3>&-
-      printf 'restart\n' >&3
-      wait_for_line "$provider_pid" 'Serve CLI restarted.' "$log"
+
+      # Keep the physical-trial command alive with its verified object locator.
+      # Only the observer can compare the reference and advance both processes.
+      local trial_log="$observer/trial-recovery.log"
+      mkfifo -m 0600 "$observer/trial.input"
+      : >"$trial_log"
+      as_identity "$replacement_uid" "$replacement_uid" "$replacement" python3 -I \
+        "$work/test-recovery-terminal.py" "$work/hivescope" trial \
+        <"$observer/trial.input" >"$trial_log" 2>&1 3>&- &
+      replacement_pid=$!
+      {
+        cat "$observer/passphrase" >&4
+        wait_for_line "$replacement_pid" 'Trial CLI awaiting revocation.' "$trial_log"
+        compare_trial_recovery "$replacement_uid" "$replacement" "$observer" "$bytes" 3>&- 4>&-
+        revoke_restored_authority "$admin_uid" "$root" 3>&- 4>&-
+        printf 'restart\n' >&3
+        wait_for_line "$provider_pid" 'Serve CLI restarted.' "$log"
+        printf 'revoked\n' >&4
+      } 4>"$observer/trial.input"
+      if ! wait "$replacement_pid"; then
+        cat "$trial_log" >&2
+        return 1
+      fi
+      replacement_pid=
+      compare_trial_recovery "$replacement_uid" "$replacement" "$observer" "$bytes" 3>&-
+      printf 'Trial CLI passed on the virtual LAN: %d recovered bytes identical before and after restart; catalog and object each DENIED with 0 content bytes.\n' "$bytes"
+
       as_identity "$replacement_uid" "$replacement_uid" "$replacement" python3 -I \
         "$work/test-recovery-terminal.py" "$work/hivescope" revoked <"$observer/passphrase" 3>&-
       printf 'lock\n' >&3
@@ -243,9 +289,6 @@ run_case() {
     printf 'Init-provider CLI passed: same pinned identity, store inode and signed grant state after provider and keyring process restarts.\n'
     return
   fi
-  if [[ "$name" == multiblock ]]; then
-    prepare_restored_authority "$owner_uid" "$provider_uid" "$admin_uid" "$root"
-  fi
   start_provider reopened-provider "$provider_uid" "$provider" "$observer/recovery.log"
   # Keep the same replacement process, device identity and verified catalog
   # across the restart. Only the observer can open the control pipe by name.
@@ -260,10 +303,7 @@ run_case() {
     compare_restored "$replacement_uid" "$replacement" "$observer/reference.bin" 3>&-
 
     if [[ "$name" == multiblock ]]; then
-      keyring_command "$admin_uid" "$admin_uid" "$root/admin" "$work/hivescope-provider" revoke-access \
-        --profile restored --provider 192.0.2.2:4001 --owner-grant owner.grant --provider-grant provider.grant \
-        <"$observer/admin-vault-password" 3>&- >"$observer/admin-revocation.log"
-      grep -Fxq 'Revocation confirmed.' "$observer/admin-revocation.log"
+      revoke_restored_authority "$admin_uid" "$root" 3>&-
     else
       role revoking-owner "$owner_uid" "$owner_uid" "$owner" </dev/null 3>&-
     fi

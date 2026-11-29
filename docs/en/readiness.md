@@ -1,4 +1,4 @@
-<!-- docs-pair: readiness; revision: 31 -->
+<!-- docs-pair: readiness; revision: 32 -->
 
 [English](readiness.md) | [Español](../es/readiness.md) | [Index](README.md)
 
@@ -25,6 +25,7 @@ A Linux trial repeats both cases under separate user IDs after the owner exits.
 After revocation and a provider restart, the same replacement retains its
 recovered file and receives zero bytes on each new catalog and object read.
 Recovery on a separate physical computer remains part of the LAN trial.
+[Run the recovery and revocation trial on a physical LAN](physical-lan-trial.md)
 
 ## Enroll a folder owner on Linux
 
