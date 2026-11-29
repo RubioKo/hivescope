@@ -1,4 +1,4 @@
-<!-- docs-pair: readiness; revision: 26 -->
+<!-- docs-pair: readiness; revision: 27 -->
 
 [English](readiness.md) | [Español](../es/readiness.md) | [Index](README.md)
 
@@ -26,23 +26,57 @@ After revocation and a provider restart, the same replacement retains its
 recovered file and receives zero bytes on each new catalog and object read.
 Recovery on a separate physical computer remains part of the LAN trial.
 
-## Start the prepared provider
-
-On the first computer, use the Linux account that owns the prepared snapshot.
-It needs an existing SQLite store with the committed catalog and object, the
-agreement's public enrollment, and the provider identity in its desktop keyring.
-The virtual LAN trial creates these for synthetic data. A public command to
-provision a new provider or back up a user's file is still pending.
+## Initialize a Linux provider
 
 Build from the repository root with Go 1.26 or later, cgo, a C compiler,
-`pkg-config` and the development files for SQLite 3 and libsecret. Unlock the
-provider's GNOME login keyring in the same desktop session. Use the profile
-directory and the explicit LAN IPv4 address and TCP port recorded in the
-recovery package. The example assumes that address belongs to this computer
-and is reachable from the replacement.
+`pkg-config` and the development files for SQLite 3 and libsecret. Use the
+Linux account that will run the provider. Unlock its password-protected GNOME
+login keyring in the same desktop session.
 
 ```sh
 CGO_ENABLED=1 go build -mod=readonly -o hivescope ./cmd/hivescope
+```
+
+Obtain the agreed public enrollment file from the folder owner over a
+trusted offline channel. Compare the fingerprints of the authority and uploader
+keys with their originating devices. Supply a regular JSON file of up to
+4,096 bytes with exactly these seven fields. Pass the file directly by name.
+
+| Fields | Values from the agreement |
+| --- | --- |
+| `version` | JSON number `1`. |
+| `authority_key`, `uploader_key` | Two distinct Ed25519 public keys, each encoded as 64 lowercase hexadecimal characters. |
+| `folder_id`, `agreement_id` | The original 16-byte IDs, each encoded as 32 lowercase hexadecimal characters. |
+| `start`, `expiry` | Agreed UTC timestamps in RFC 3339 format ending in `Z`. Expiry must follow the start. |
+
+Choose a new profile path under a directory that you own and that only you
+can modify. In this example the parent is your home directory.
+
+```sh
+./hivescope init-provider --profile "$HOME/hivescope-provider" --enrollment enrollment.json
+```
+
+On success, the command prints `Provider initialized.` and the SHA-256
+fingerprint of its raw public key. Send the owner the `provider_key` from
+`provider.json` over the trusted channel and compare that fingerprint. The
+provider's private key stays in the keyring. The new SQLite store is empty and
+has no read grants. Backing up a user's file still needs a separate command.
+[Enrollment and key custody](identity-custody.md)
+
+HiveScope prepares the store in a private `.hivescope-init-*` directory beside
+the chosen path. It publishes the whole profile at that path after confirming
+the keyring entry. If the result is uncertain, leave the pending directory in
+place and retry with the same profile and enrollment paths. HiveScope can
+finish when it verifies the original store and its key. An unverifiable
+profile stays offline. Use `serve` to reopen a completed profile.
+
+## Start the prepared provider
+
+Use the same Linux account, unlocked keyring and profile directory on each
+start. Select the provider's LAN IPv4 address and TCP port. A replacement
+computer will need that same endpoint recorded in its recovery package.
+
+```sh
 ./hivescope serve --profile "$HOME/hivescope-provider" --listen 192.168.1.20:4001
 ```
 
@@ -401,6 +435,15 @@ bytes must match. After revocation and a provider restart, a new recovery
 attempt must fail and the saved copy must remain intact. The script then
 locks the keyring and checks that the provider stops and cannot start again
 while locked. Two physical machines are still needed to test the hardware LAN.
+
+The first-time setup case runs `init-provider` with a locked keyring, then
+unlocks it and retries at the same path. It checks the public fingerprint and
+requires a second initialization of a completed profile to fail. A remote
+peer pins the new provider key and submits a signed generation 8 revocation.
+The trial stops both `serve` and GNOME Keyring and starts them again using the
+same account. The profile bytes and the filesystem device and inode for both
+the store directory and SQLite index must match. The peer must authenticate
+the same provider and receive a rejection for generation 7.
 
 ### Save at a chosen destination
 

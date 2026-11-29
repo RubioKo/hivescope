@@ -33,7 +33,7 @@ func TestProviderEnrollmentFields(t *testing.T) {
 	valid := `{"version":1,"store_id":"` + id + `","provider_key":"` + id + `","authority_key":"` + id +
 		`","uploader_key":"` + id + `","folder_id":"` + shortID + `","agreement_id":"` + shortID +
 		`","start":"2026-01-01T00:00:00Z","expiry":"` + expiry + `"}`
-	p, err := decodeProviderProfile([]byte(valid))
+	p, err := decodeEnrollment([]byte(valid), true)
 	if err != nil || p.storeID[31] != 0xab || p.agreement.AgreementID[15] != 0xcd || p.agreement.Expiry.Nanosecond() != 987654321 {
 		t.Fatal("lost enrollment data")
 	}
@@ -50,7 +50,7 @@ func TestProviderEnrollmentFields(t *testing.T) {
 		"trailing object":      valid + "{}",
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := decodeProviderProfile([]byte(bad)); err != errProfile {
+			if _, err := decodeEnrollment([]byte(bad), true); err != errProfile {
 				t.Fatal("ambiguous enrollment accepted")
 			}
 		})

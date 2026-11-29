@@ -1,4 +1,4 @@
-<!-- docs-pair: home; revision: 21 -->
+<!-- docs-pair: home; revision: 22 -->
 
 [English](README.md) | Español
 
@@ -13,10 +13,17 @@ equipos que puedan ayudarte. Si quieres prestar recursos, eliges qué compartes,
 y cuándo. Las máquinas se encargan de coordinarlo.
 
 **El prototipo de escritorio recupera un archivo cifrado a través de la red local.**
-En un proveedor Linux ya preparado, desbloquea el llavero de inicio de sesión
-y ejecuta `hivescope serve` con su perfil existente y la dirección de la red
-local que figura en el paquete de recuperación. En el ejemplo, el proveedor
-usa `192.168.1.20:4001`.
+En Linux, desbloquea el llavero de inicio de sesión de GNOME. Para dar de
+alta un proveedor con un acuerdo nuevo, usa el archivo de inscripción pública
+verificado con el dueño de la carpeta y elige un directorio nuevo para el
+perfil. HiveScope crea un almacén vacío y guarda su clave privada en tu llavero.
+
+```shell
+hivescope init-provider --profile "$HOME/hivescope-provider" --enrollment enrollment.json
+```
+
+Para iniciar o reiniciar ese proveedor, usa el mismo perfil y su dirección en
+la red local. El ejemplo usa `192.168.1.20:4001`.
 
 ```shell
 hivescope serve --profile "$HOME/hivescope-provider" --listen 192.168.1.20:4001
@@ -37,12 +44,13 @@ de destino ya existe, se conserva intacto. Cuando el proveedor confirma la
 revocación y se reinicia, el paquete antiguo recibe cero bytes tanto del
 catálogo como del archivo.
 
-El proveedor debe guardar la copia cifrada y reconocer el permiso de lectura
-del paquete. El ensayo automatizado prepara una copia sintética y utiliza dos
-equipos virtuales conectados en una sola máquina Linux. Quedan pendientes las
-herramientas públicas de preparación y el ensayo con dos computadoras físicas.
+Para recuperar el archivo, el proveedor debe tener la copia cifrada y un
+permiso de lectura vigente para ese paquete. El ensayo automatizado prepara
+una copia sintética y utiliza dos equipos virtuales conectados en una sola
+máquina Linux. Quedan pendientes el comando para hacer la copia de seguridad
+y el ensayo con dos computadoras físicas.
 El cómputo privado y el alojamiento de servicios son hitos posteriores.
-[Ejecutar el proveedor y recuperar un archivo](docs/es/readiness.md#iniciar-el-proveedor-ya-preparado) · [Visión del proyecto](docs/es/vision.md) · [Hoja de ruta](docs/es/roadmap.md)
+[Dar de alta el proveedor y recuperar un archivo](docs/es/readiness.md#dar-de-alta-un-proveedor-linux) · [Visión del proyecto](docs/es/vision.md) · [Hoja de ruta](docs/es/roadmap.md)
 
 ![Un mapa mundial conecta tres escenas. Una viajera abre una carpeta privada en su celular, otra persona trabaja en su portátil y una voluntaria ofrece recursos desde su computadora de escritorio.](assets/story/worldwide-network.jpg)
 

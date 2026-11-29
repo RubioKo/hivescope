@@ -12,8 +12,11 @@ package main
 #include <stdlib.h>
 #include <string.h>
 
-static gboolean query_provider_vault(const gchar *pin, unsigned char *seed_hex,
-                                     GCancellable *cancel) {
+typedef enum { VAULT_CHECK, VAULT_LOAD, VAULT_CREATE } VaultAction;
+typedef enum { VAULT_UNAVAILABLE, VAULT_OK, VAULT_WRITE_UNCERTAIN } VaultResult;
+
+static VaultResult access_provider_vault(const gchar *pin, unsigned char *seed_hex,
+                                         VaultAction action, GCancellable *cancel) {
 	// Each lookup creates fresh proxies. The command has no GLib main loop
 	// to refresh cached lock state between a handshake and its next poll.
 	GMainContext *context = g_main_context_new();
@@ -23,7 +26,9 @@ static gboolean query_provider_vault(const gchar *pin, unsigned char *seed_hex,
 	SecretCollection *login = NULL;
 	GList *items = NULL;
 	SecretValue *value = NULL;
-	gboolean ok = FALSE;
+	GHashTable *attributes = NULL;
+	GError *search_error = NULL;
+	VaultResult result = VAULT_UNAVAILABLE;
 	// Some libsecret versions allow an environment override of the bus name.
 	if (service == NULL || g_strcmp0(g_dbus_proxy_get_name(G_DBUS_PROXY(service)), "org.freedesktop.secrets") != 0)
 		goto out;
@@ -33,17 +38,30 @@ static gboolean query_provider_vault(const gchar *pin, unsigned char *seed_hex,
 	if (login == NULL || secret_collection_get_locked(login))
 		goto out;
 
-	GHashTable *attributes = g_hash_table_new(g_str_hash, g_str_equal);
+	attributes = g_hash_table_new(g_str_hash, g_str_equal);
 	g_hash_table_insert(attributes, "application", "hivescope");
 	g_hash_table_insert(attributes, "provider", (gpointer)pin);
 	// SEARCH_ALL includes locked matches. Never request UNLOCK or load
 	// secrets as part of a search. Only one enrolled item may match.
-	items = secret_collection_search_sync(login, NULL, attributes, SECRET_SEARCH_ALL, cancel, NULL);
-	g_hash_table_unref(attributes);
+	items = secret_collection_search_sync(login, NULL, attributes, SECRET_SEARCH_ALL, cancel, &search_error);
+	if (search_error != NULL)
+		goto out;
+	if (action == VAULT_CREATE) {
+		if (items != NULL || g_cancellable_is_cancelled(cancel))
+			goto out;
+		value = secret_value_new((const gchar *)seed_hex, 64, "text/plain");
+		// GNOME's CreateItem rejects a locked collection. Never request
+		// replacement: a concurrent matching item must retain its value.
+		SecretItem *created = secret_item_create_sync(login, NULL, attributes,
+			"HiveScope provider identity", value, SECRET_ITEM_CREATE_NONE, cancel, NULL);
+		result = created != NULL ? VAULT_OK : VAULT_WRITE_UNCERTAIN;
+		g_clear_object(&created);
+		goto out;
+	}
 	if (items == NULL || items->next != NULL || secret_item_get_locked(items->data))
 		goto out;
-	if (seed_hex == NULL) {
-		ok = TRUE;
+	if (action == VAULT_CHECK) {
+		result = VAULT_OK;
 		goto out;
 	}
 	if (!secret_item_load_secret_sync(items->data, cancel, NULL))
@@ -54,10 +72,12 @@ static gboolean query_provider_vault(const gchar *pin, unsigned char *seed_hex,
 		const gchar *data = secret_value_get(value, &size);
 		if (data != NULL && size == 64) {
 			memcpy(seed_hex, data, size);
-			ok = TRUE;
+			result = VAULT_OK;
 		}
 	}
 out:
+	g_clear_error(&search_error);
+	g_clear_pointer(&attributes, g_hash_table_unref);
 	if (value != NULL)
 		secret_value_unref(value);
 	g_list_free_full(items, g_object_unref);
@@ -79,15 +99,17 @@ out:
 	while (g_main_context_iteration(context, FALSE)) {}
 	g_main_context_pop_thread_default(context);
 	g_main_context_unref(context);
-	return ok;
+	return result;
 }
 */
 import "C"
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"encoding/hex"
+	"errors"
 	"time"
 	"unsafe"
 
@@ -97,17 +119,45 @@ import (
 func loadProviderIdentity(ctx context.Context, pin [32]byte) (crypto.PrivKey, error) {
 	var encoded [2 * ed25519.SeedSize]byte
 	defer clear(encoded[:])
-	if err := queryProviderVault(ctx, pin, (*C.uchar)(&encoded[0])); err != nil {
+	if err := accessProviderVault(ctx, pin, (*C.uchar)(&encoded[0]), C.VAULT_LOAD); err != nil {
 		return nil, err
 	}
 	return decodeProviderIdentity(encoded[:], pin)
 }
 
 func checkProviderVault(ctx context.Context, pin [32]byte) error {
-	return queryProviderVault(ctx, pin, nil)
+	return accessProviderVault(ctx, pin, nil, C.VAULT_CHECK)
 }
 
-func queryProviderVault(ctx context.Context, pin [32]byte, encoded *C.uchar) error {
+var errProviderIdentityWriteUncertain = errors.New("could not confirm the provider identity in the keyring")
+
+// The caller owns seed. Once creation has been attempted it must retain the
+// matching public enrollment even if the write or its read-back loses a reply.
+func storeNewProviderIdentity(ctx context.Context, pin [32]byte, seed []byte) error {
+	if len(seed) != ed25519.SeedSize {
+		return errProviderIdentity
+	}
+	private := ed25519.NewKeyFromSeed(seed)
+	matches := bytes.Equal(private[ed25519.SeedSize:], pin[:])
+	clear(private)
+	if !matches {
+		return errProviderIdentity
+	}
+	var encoded [2 * ed25519.SeedSize]byte
+	defer clear(encoded[:])
+	hex.Encode(encoded[:], seed)
+	if err := accessProviderVault(ctx, pin, (*C.uchar)(&encoded[0]), C.VAULT_CREATE); err != nil {
+		return err
+	}
+	key, err := loadProviderIdentity(ctx, pin)
+	if err != nil {
+		return errProviderIdentityWriteUncertain
+	}
+	clearProviderIdentity(key)
+	return nil
+}
+
+func accessProviderVault(ctx context.Context, pin [32]byte, encoded *C.uchar, action C.VaultAction) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	if err := ctx.Err(); err != nil {
@@ -127,11 +177,19 @@ func queryProviderVault(ctx context.Context, pin [32]byte, encoded *C.uchar) err
 			<-done
 		}
 	}()
-	ok := C.query_provider_vault(cPin, encoded, cancellable)
+	result := C.access_provider_vault(cPin, encoded, action, cancellable)
+	if result == C.VAULT_WRITE_UNCERTAIN {
+		return errProviderIdentityWriteUncertain
+	}
+	if result == C.VAULT_OK && action == C.VAULT_CREATE {
+		// A concurrent cancellation cannot turn an acknowledged write into
+		// a pre-write failure. The caller verifies the persisted identity.
+		return nil
+	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if ok == 0 {
+	if result != C.VAULT_OK {
 		return errProviderIdentity
 	}
 	return nil

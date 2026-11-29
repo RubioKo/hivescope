@@ -1,4 +1,4 @@
-<!-- docs-pair: provider-persistence; revision: 7 -->
+<!-- docs-pair: provider-persistence; revision: 8 -->
 
 [English](provider-persistence.md) | [Español](../es/provider-persistence.md) | [Index](README.md)
 
@@ -13,8 +13,9 @@ when to acknowledge it and how to test both outcomes.
 
 ## Grant storage in the Linux prototype
 
-The operator provisions a private store with an initial signed grant. On a
-change, the provider commits the new signed record to SQLite, replaces a
+`hivescope init-provider` creates a private store with an empty grant. The
+revocation trial starts after the owner has signed an initial read grant.
+On a change, the provider commits the new signed record to SQLite, replaces a
 separate checkpoint containing its digest, and synchronizes the directory.
 After restart the provider checks these records against the enrolled store
 identity and agreement before authorizing a read.

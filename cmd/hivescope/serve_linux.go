@@ -29,7 +29,7 @@ func openProfile(path string) (*os.File, providerProfile, error) {
 		return nil, empty, errProfile
 	}
 	dir := os.NewFile(uintptr(fd), path)
-	profile, err := readEnrollment(fd)
+	profile, err := readLocalProfile(fd, "provider.json")
 	if err != nil {
 		dir.Close()
 		return nil, empty, err
@@ -37,28 +37,50 @@ func openProfile(path string) (*os.File, providerProfile, error) {
 	return dir, profile, nil
 }
 
-func readEnrollment(dir int) (providerProfile, error) {
+func readLocalProfile(dir int, name string) (providerProfile, error) {
 	var st unix.Stat_t
 	var empty providerProfile
 	uid := uint32(os.Geteuid())
 	if unix.Fstat(dir, &st) != nil || st.Uid != uid || st.Mode&0077 != 0 {
 		return empty, errProfile
 	}
-	fd, err := unix.Openat(dir, "provider.json", unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_NOCTTY, 0)
+	fd, err := unix.Openat(dir, name, packageReadFlags|unix.O_NOFOLLOW, 0)
 	if err != nil {
 		return empty, errProfile
 	}
-	f := os.NewFile(uintptr(fd), "provider.json")
+	f := os.NewFile(uintptr(fd), name)
 	defer f.Close()
 	if unix.Fstat(fd, &st) != nil || st.Mode&unix.S_IFMT != unix.S_IFREG || st.Uid != uid || st.Mode&0077 != 0 || st.Nlink != 1 {
 		return empty, errProfile
 	}
+	return readProfileJSON(f, true)
+}
+
+func readProfileJSON(f *os.File, local bool) (providerProfile, error) {
 	const maxSize = 4096
 	data, err := io.ReadAll(io.LimitReader(f, maxSize+1))
 	if err != nil || len(data) > maxSize {
-		return empty, errProfile
+		return providerProfile{}, errProfile
 	}
-	return decodeProviderProfile(data)
+	return decodeEnrollment(data, local)
+}
+
+// SQLite's NOFOLLOW rejects symlinks in parent directories as well. Use
+// the real name of the opened directory and verify it still refers to it.
+func profileDirectoryName(dir *os.File) (string, error) {
+	path, err := os.Readlink(fmt.Sprintf("/proc/self/fd/%d", dir.Fd()))
+	if err != nil {
+		return "", errProfile
+	}
+	held, err := dir.Stat()
+	if err != nil {
+		return "", errProfile
+	}
+	named, err := os.Lstat(path)
+	if err != nil || !os.SameFile(held, named) {
+		return "", errProfile
+	}
+	return path, nil
 }
 
 func servePrepared(path string, endpoint netip.AddrPort, out io.Writer) (err error) {
@@ -75,19 +97,9 @@ func servePrepared(path string, endpoint netip.AddrPort, out io.Writer) (err err
 		return err
 	}
 	clearProviderIdentity(key)
-	// SQLite's NOFOLLOW also rejects symlinks in parent directories. Resolve
-	// the open profile once, then verify the name still refers to that directory.
-	profilePath, err := os.Readlink(fmt.Sprintf("/proc/self/fd/%d", dir.Fd()))
+	profilePath, err := profileDirectoryName(dir)
 	if err != nil {
-		return errProfile
-	}
-	held, err := dir.Stat()
-	if err != nil {
-		return errProfile
-	}
-	named, err := os.Lstat(profilePath)
-	if err != nil || !os.SameFile(held, named) {
-		return errProfile
+		return err
 	}
 	storePath := filepath.Join(profilePath, "store")
 	provider, err := lan.OpenRecoveryProvider(storePath, profile.storeID, profile.agreement, profile.uploader)

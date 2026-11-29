@@ -1,4 +1,4 @@
-<!-- docs-pair: identity-custody; revision: 2 -->
+<!-- docs-pair: identity-custody; revision: 3 -->
 
 [English](../en/identity-custody.md) | [Español](identity-custody.md) | [Índice](README.md)
 
@@ -124,6 +124,26 @@ argumentos, variables de entorno, informes de fallos y registros. El ensayo no
 protege frente a un proceso que ya controle la cuenta desbloqueada del propietario.
 
 ### Identidad del proveedor en primer plano en Linux
+
+`hivescope init-provider --profile NUEVO_DIRECTORIO --enrollment ARCHIVO`
+inscribe un almacén vacío. El operador recibe las claves públicas de la
+autoridad y del dispositivo que hará las subidas, los identificadores de
+carpeta y acuerdo y las fechas UTC pactadas por el canal de confianza descrito
+arriba. El proveedor genera en su equipo su identidad Ed25519 y un identificador
+aleatorio de 32 bytes para el almacén. Al terminar, compara la huella SHA-256
+que muestra el comando con la que obtiene el propietario a partir de la clave
+pública del proveedor en `provider.json`.
+
+El comando prepara el almacén SQLite y su registro público en un directorio
+privado `.hivescope-init-*` junto al destino antes de solicitar una entrada
+nueva en el llavero desbloqueado. Verifica la clave guardada y cambia el nombre
+del directorio para publicarlo sin sustituir perfiles. El acuerdo empieza vacío
+y sin permisos de lectura. Si se interrumpe la escritura en el llavero o la
+publicación final, conserva el directorio pendiente o el perfil ya publicado.
+Un reintento con la misma inscripción puede terminar
+el alta pendiente solo después de verificar la clave y el almacén originales.
+Los perfiles ya preparados se reabren con `serve`. Un perfil incompleto que
+no se puede verificar queda fuera de servicio.
 
 Para el primer comando `serve`, el operador elige un perfil privado existente,
 una dirección IPv4 local concreta y un puerto. El registro de inscripción
