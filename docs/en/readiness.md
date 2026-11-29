@@ -1,4 +1,4 @@
-<!-- docs-pair: readiness; revision: 23 -->
+<!-- docs-pair: readiness; revision: 24 -->
 
 [English](readiness.md) | [Español](../es/readiness.md) | [Index](README.md)
 
@@ -22,6 +22,8 @@ checks the original signed receipt, a single charge and the recovered bytes.
 The empty file and the file that crosses the first 4 MiB block boundary also
 go through upload, confirmation, provider reopen and recovery to a chosen path.
 A Linux trial repeats both cases under separate user IDs after the owner exits.
+After revocation and a provider restart, the same replacement retains its
+recovered file and receives zero bytes on each new catalog and object read.
 Recovery on a separate physical computer remains part of the LAN trial.
 
 ## Scope and contracts
@@ -276,7 +278,21 @@ owner's source or keys, the provider's enrollment file or database, or the
 observer's reference file or passphrase.
 It then reads the catalog and object over TCP. Only the observer compares the
 saved output with the original, byte for byte, for an empty file and for
-4 MiB + 1 byte of fresh random data. All processes share one Linux kernel.
+4 MiB + 1 byte of fresh random data.
+
+After this first comparison, the folder owner signs a generation 8 revocation.
+The observer waits for the owner to verify the provider's acknowledgment of
+that exact record, then restarts the provider with the same store. The
+replacement keeps its device identity, the unlocked generation 7 package and
+the verified catalog in memory. It signs a fresh challenge for the catalog
+and another for the known object. Each response must contain exactly the
+`DENIED` error frame followed by EOF, with zero bytes of item data.
+
+The replacement also retries recovery to the existing destination with
+replacement enabled. It checks that the request is denied and the path still
+refers to the same file. The observer compares the file with the original
+again, including the final byte of the second block. All processes share one
+Linux kernel.
 [Trial script](../../scripts/test-recovery-processes.sh) · [Replacement process](../../internal/conformance/isolated_recovery_linux_test.go)
 
 ### Save at a chosen destination

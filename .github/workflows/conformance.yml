@@ -57,6 +57,6 @@ jobs:
       - name: Verify catalog reads across isolated network hosts
         if: runner.os == 'Linux'
         run: bash scripts/test-provider-netns.sh
-      - name: Recover the uploaded files after the owner process exits
+      - name: Recover the uploaded files and verify revocation after provider restart
         if: runner.os == 'Linux'
         run: bash scripts/test-recovery-processes.sh

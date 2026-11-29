@@ -13,6 +13,7 @@ readonly work
 namespace="hs-recovery-$$"
 namespace_created=false
 provider_pid=
+replacement_pid=
 cleanup() {
   local result=$?
   trap - EXIT
@@ -20,6 +21,9 @@ cleanup() {
   if [[ -n "$provider_pid" ]]; then
     # The provider also has a test timeout if its peer exits early.
     wait "$provider_pid"
+  fi
+  if [[ -n "$replacement_pid" ]]; then
+    wait "$replacement_pid"
   fi
   if [[ "$namespace_created" == true ]]; then
     sudo -n ip netns delete "$namespace" || result=1
@@ -72,19 +76,24 @@ role() {
     "$work/conformance.test" -test.run "^$test_name$" -test.v -test.timeout 40s
 }
 
+wait_for_line() {
+  local pid=$1 marker=$2 log=$3
+  until grep -Fxq -- "$marker" "$log"; do
+    if ! kill -0 "$pid" 2>/dev/null; then
+      cat "$log" >&2
+      return 1
+    fi
+    sleep 0.05
+  done
+}
+
 start_provider() {
   local name=$1 uid=$2 profile=$3 log=$4
   : >"$log"
   role "$name" "$uid" "$uid" "$profile" </dev/null >"$log" 2>&1 &
   provider_pid=$!
   # No TCP probe: each accepted connection is a protocol exchange.
-  until grep -Fxq 'HiveScope recovery provider ready' "$log"; do
-    if ! kill -0 "$provider_pid" 2>/dev/null; then
-      cat "$log" >&2
-      return 1
-    fi
-    sleep 0.05
-  done
+  wait_for_line "$provider_pid" 'HiveScope recovery provider ready' "$log"
 }
 
 finish_provider() {
@@ -95,6 +104,11 @@ finish_provider() {
     return 1
   fi
   provider_pid=
+}
+
+compare_restored() {
+  local uid=$1 profile=$2 reference=$3
+  as_identity "$uid" "$uid" "$profile" cat restored.bin | cmp -- "$reference" -
 }
 
 run_case() {
@@ -130,11 +144,31 @@ run_case() {
   as_identity "$owner_uid" "$owner_uid" "$owner" cat snapshot.hsrp |
     as_identity "$replacement_uid" "$replacement_uid" "$replacement" sh -c 'cat >snapshot.hsrp'
   start_provider reopened-provider "$provider_uid" "$provider" "$observer/recovery.log"
-  role replacement "$replacement_uid" "$replacement_uid" "$replacement" <"$observer/passphrase"
-  finish_provider "$observer/recovery.log"
-  as_identity "$replacement_uid" "$replacement_uid" "$replacement" cat restored.bin |
-    cmp -- "$observer/reference.bin" -
-  printf 'Isolated recovery passed: %s, %d bytes compared after owner exit.\n' "$name" "$bytes"
+  # Keep the same replacement process, device identity and verified catalog
+  # across the restart. Only the observer can open the control pipe by name.
+  mkfifo -m 0600 "$observer/replacement.input"
+  : >"$observer/replacement.log"
+  role replacement "$replacement_uid" "$replacement_uid" "$replacement" \
+    <"$observer/replacement.input" >"$observer/replacement.log" 2>&1 &
+  replacement_pid=$!
+  {
+    cat "$observer/passphrase" >&3
+    wait_for_line "$replacement_pid" 'HiveScope replacement recovered' "$observer/replacement.log"
+    compare_restored "$replacement_uid" "$replacement" "$observer/reference.bin" 3>&-
+
+    role revoking-owner "$owner_uid" "$owner_uid" "$owner" </dev/null 3>&-
+    finish_provider "$observer/recovery.log"
+    start_provider revoked-provider "$provider_uid" "$provider" "$observer/revoked.log" 3>&-
+    printf 'revoked\n' >&3
+  } 3>"$observer/replacement.input"
+  if ! wait "$replacement_pid"; then
+    cat "$observer/replacement.log" >&2
+    return 1
+  fi
+  replacement_pid=
+  finish_provider "$observer/revoked.log"
+  compare_restored "$replacement_uid" "$replacement" "$observer/reference.bin"
+  printf 'Isolated revocation passed: %s, catalog DENIED (0 bytes), object DENIED (0 bytes), %d restored bytes preserved.\n' "$name" "$bytes"
 }
 
 run_case empty 0 "$first_uid"

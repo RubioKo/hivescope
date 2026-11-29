@@ -5,11 +5,13 @@
 package conformance
 
 import (
+	"bufio"
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
-	"io"
+	"fmt"
 	"io/fs"
 	"os"
 	"testing"
@@ -34,11 +36,11 @@ func TestIsolatedRecoveryRole(t *testing.T) {
 	case "setup":
 		provisionIsolatedPeers(t, "owner", "provider")
 	case "owner":
-		runIsolatedOwner(t, string(isolatedPassphrase(t)))
-	case "provider":
-		runIsolatedProvider(t, false)
-	case "reopened-provider":
-		runIsolatedProvider(t, true)
+		runIsolatedOwner(t, string(isolatedPassphrase(t, bufio.NewReader(os.Stdin))))
+	case "revoking-owner":
+		runIsolatedRevokingOwner(t)
+	case "provider", "reopened-provider", "revoked-provider":
+		runIsolatedProvider(t, role)
 	case "replacement":
 		runIsolatedReplacement(t)
 	default:
@@ -46,14 +48,13 @@ func TestIsolatedRecoveryRole(t *testing.T) {
 	}
 }
 
-func isolatedPassphrase(t *testing.T) []byte {
+func isolatedPassphrase(t *testing.T, input *bufio.Reader) []byte {
 	t.Helper()
-	line, err := io.ReadAll(io.LimitReader(os.Stdin, 258))
-	phrase, terminated := bytes.CutSuffix(line, []byte{'\n'})
-	if err != nil || !terminated || len(phrase) == 0 || len(phrase) > 256 || bytes.ContainsRune(phrase, '\n') {
+	line, err := input.ReadSlice('\n')
+	if err != nil || len(line) < 2 || len(line) > 257 {
 		t.Fatal("expected one bounded passphrase line on standard input")
 	}
-	return phrase
+	return bytes.Clone(line[:len(line)-1])
 }
 
 func runIsolatedReplacement(t *testing.T) {
@@ -83,19 +84,65 @@ func runIsolatedReplacement(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer export.Close()
-	passphrase := isolatedPassphrase(t)
+	input := bufio.NewReader(os.Stdin)
+	passphrase := isolatedPassphrase(t, input)
 	defer clear(passphrase)
 	err = storageformat.WithRecoveryPackage(export, passphrase, func(pkg *storageformat.RecoveryPackage) error {
-		device, _, err := crypto.GenerateEd25519Key(rand.Reader)
+		device, public, err := crypto.GenerateEd25519Key(rand.Reader)
 		if err != nil {
 			return err
 		}
 		if err := os.Mkdir("restore-state", 0700); err != nil {
 			return err
 		}
-		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 		defer cancel()
-		return lan.RecoverFileTo(ctx, pkg, device, "restored.bin", false, "restore-state")
+		// Retain a verified catalog so the object can be requested directly
+		// even when the next catalog read is denied.
+		snapshot, err := lan.ReadCatalog(ctx, pkg, device)
+		if err != nil {
+			return err
+		}
+		const destination = "restored.bin"
+		if err := lan.RecoverFileTo(ctx, pkg, device, destination, false, "restore-state"); err != nil {
+			return err
+		}
+		original, err := os.Open(destination)
+		if err != nil {
+			return err
+		}
+		defer original.Close()
+		before, err := original.Stat()
+		if err != nil {
+			return err
+		}
+		fmt.Println("HiveScope replacement recovered")
+		// The observer compares the saved bytes, waits for the revocation
+		// acknowledgment and starts a fresh provider before sending this line.
+		notice, err := input.ReadSlice('\n')
+		if err != nil || string(notice) != "revoked\n" {
+			return errors.New("expected the observer's signal after provider restart")
+		}
+		raw, err := public.Raw()
+		if err != nil {
+			return err
+		}
+		key := ed25519.NewKeyFromSeed(pkg.RecoverySeed[:])
+		defer clear(key)
+		client := loopbackRead{pkg: pkg, device: device, deviceKey: [32]byte(raw), recovery: key}
+		assertOldReadsDenied(t, ctx, &client, snapshot)
+		err = lan.RecoverFileTo(ctx, pkg, device, destination, true, "restore-state")
+		if !errors.Is(err, lan.ErrReadDenied) {
+			return fmt.Errorf("expected provider denial when restoring over the existing copy, got %v", err)
+		}
+		after, err := os.Stat(destination)
+		if err != nil {
+			return err
+		}
+		if !os.SameFile(before, after) {
+			return errors.New("denied recovery replaced the saved file")
+		}
+		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
