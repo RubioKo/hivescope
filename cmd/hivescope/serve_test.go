@@ -18,6 +18,8 @@ func TestServeRequiresExplicitListenerAndProfile(t *testing.T) {
 		{"serve", "--profile", "private", "--listen", "255.255.255.255:4001"},
 		{"serve", "--profile", "private", "--listen", "224.0.0.1:4001"},
 		{"serve", "--profile", "private", "--listen", "192.0.2.2:4001", "--seed", "private"},
+		{"serve", "--profile", "private", "--listen", "192.0.2.2:4001", "--upload-quota-mib", "-1"},
+		{"serve", "--profile", "private", "--listen", "192.0.2.2:4001", "--upload-quota-mib", "17592186044416"},
 	} {
 		var out, diag bytes.Buffer
 		if code := run(args, &out, &diag); code != 2 || out.Len() != 0 || diag.String() != serveUsage+"\n" {

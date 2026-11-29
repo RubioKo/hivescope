@@ -104,7 +104,7 @@ func issueFirstReadGrant(ctx context.Context, dir *os.File,
 // original seed on retry. Only an explicitly empty lookup permits creation.
 func firstReaderKey(ctx context.Context, p providerProfile, allowCreate bool) ([32]byte, error) {
 	var zero [32]byte
-	item := keyringItem{"first-reader", hex.EncodeToString(p.agreement.AgreementID[:]), "HiveScope first reader", errFirstReader}
+	item := firstReaderItem(p)
 	var encoded [2 * boundSeedSize]byte
 	defer clear(encoded[:])
 	err := accessVault(ctx, item, encoded[:], vaultFind)
@@ -137,6 +137,10 @@ func firstReaderKey(ctx context.Context, p providerProfile, allowCreate bool) ([
 		return zero, err
 	}
 	return firstReaderPublicKey(p, encoded[:])
+}
+
+func firstReaderItem(p providerProfile) keyringItem {
+	return keyringItem{"first-reader", hex.EncodeToString(p.agreement.AgreementID[:]), "HiveScope first reader", errFirstReader}
 }
 
 func firstReaderPublicKey(p providerProfile, encoded []byte) ([32]byte, error) {

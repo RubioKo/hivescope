@@ -1,10 +1,10 @@
-<!-- docs-pair: upload-confirmation; revision: 4 -->
+<!-- docs-pair: upload-confirmation; revision: 5 -->
 
 [English](upload-confirmation.md) | [Español](../es/upload-confirmation.md) | [Index](README.md)
 
 # When can Ana count on a stored copy?
 
-**Proposed contract for one file on one LAN provider.** Ana sends two items:
+**Storage confirmation for one file on one LAN provider.** Ana sends two items:
 an encrypted object and its signed, encrypted catalog. Even if the progress
 bar reaches 100%, her upload stays **awaiting confirmation** until her device
 verifies and saves the provider's receipt for both items. The receipt records
@@ -12,6 +12,30 @@ what the provider accepted at that time. A successful recovery on a clean
 device is a separate milestone 1 test. [File and catalog example](file-catalog.md)
 
 ## One request for both items
+
+### First snapshot in the Linux CLI
+
+The original owner issues the read grant and runs `backup` with a confirmed
+profile, a regular source file and the provider's LAN address. The command
+prepares one immutable snapshot per profile. It checks the open source for
+changes while sealing it and publishes the sealed object, signed encrypted
+catalog and request manifest together under `first-snapshot` before using
+the network. The folder read key and independent catalog signing seed belong
+in the owner's unlocked keyring, bound to the confirmed agreement. The source
+path and display name stay out of the manifest and cleartext spool metadata.
+The spool keeps a SHA-256 checksum of the manifest to detect a damaged request
+ID before retrying. A process killed during preparation may leave a private
+`.snapshot-build-*` directory of unpublished data. Only `first-snapshot`
+is eligible for delivery.
+
+The provider chooses a physical budget with `serve --upload-quota-mib`.
+The default remains recovery-only. After an interruption, `backup --resume`
+uses the existing request and ciphertext, including if the source is gone.
+The CLI confirms storage only after saving the verified provider receipt.
+An explicit `export-recovery` uses that receipt, the original first-reader
+credential and the authenticated catalog to produce the password-protected
+HSRP package at a new path. The replacement needs only the package, its
+passphrase and the reachable provider to locate and recover this version.
 
 Before sending anything, Ana's device durably records a fresh random 16-byte
 request ID, the intended provider, the manifest below and where it can reread

@@ -3,7 +3,6 @@
 package storageformat
 
 import (
-	"crypto/rand"
 	"errors"
 	"io"
 )
@@ -27,23 +26,13 @@ func SealAuthorityBackup(b *AuthorityBackup, passphrase []byte) ([]byte, error) 
 	if b == nil || !ValidEd25519Key(b.ProviderKey[:]) {
 		return nil, errors.New("authority backup requires a valid provider key")
 	}
-	if len(passphrase) == 0 {
-		return nil, errors.New("authority backup requires a nonempty passphrase")
-	}
-	header := make([]byte, exportHeaderSize, authorityBackupSize)
-	copy(header, "HSAB\x01")
-	rand.Read(header[5:])
-	gcm, err := passwordExportGCM(passphrase, header)
-	if err != nil {
-		return nil, err
-	}
 	var payload [96]byte
 	defer clear(payload[:])
 	copy(payload[0:16], b.FolderID[:])
 	copy(payload[16:32], b.AgreementID[:])
 	copy(payload[32:64], b.ProviderKey[:])
 	copy(payload[64:96], b.AuthoritySeed[:])
-	return gcm.Seal(header, header[21:], payload[:], header), nil
+	return sealPasswordExport("HSAB", payload[:], passphrase)
 }
 
 // WithAuthorityBackup lends the decrypted credential to use after full

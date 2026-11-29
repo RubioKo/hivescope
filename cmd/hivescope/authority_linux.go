@@ -67,36 +67,16 @@ func exportAuthority(path, output string) error {
 	if err != nil {
 		return err
 	}
-	parentPath, name := filepath.Split(output)
-	if name == "" || name == "." || name == ".." {
-		return errors.New("choose a new backup filename")
-	}
-	parent, err := os.OpenFile(filepath.Clean(parentPath), unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_RDONLY, 0)
+	parent, name, err := exportDirectory(output)
 	if err != nil {
-		return errors.New("cannot open the backup directory")
+		return err
 	}
 	defer parent.Close()
-	var st unix.Stat_t
-	if unix.Fstat(int(parent.Fd()), &st) != nil || st.Uid != uint32(os.Geteuid()) || st.Mode&0077 != 0 {
-		return errors.New("choose a private backup directory owned by your account")
-	}
-	phrase, err := promptPassphrase(authorityPrompt)
+	phrase, err := newExportPassphrase(authorityPrompt)
 	if err != nil {
 		return err
 	}
 	defer clear(phrase)
-	if len(phrase) == 0 || !utf8.Valid(phrase) {
-		return errors.New("enter a nonempty UTF-8 backup passphrase")
-	}
-	again, err := promptPassphrase("Confirm passphrase: ")
-	if err != nil {
-		return err
-	}
-	match := bytes.Equal(phrase, again)
-	clear(again)
-	if !match {
-		return errors.New("backup passphrases do not match")
-	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	var encrypted []byte
@@ -120,6 +100,45 @@ func exportAuthority(path, output string) error {
 		return errors.New("backup destination already exists; choose a new filename")
 	}
 	return err
+}
+
+func exportDirectory(output string) (*os.File, string, error) {
+	parentPath, name := filepath.Split(output)
+	if name == "" || name == "." || name == ".." {
+		return nil, "", errors.New("choose a new backup filename")
+	}
+	parent, err := os.OpenFile(filepath.Clean(parentPath), unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_RDONLY, 0)
+	if err != nil {
+		return nil, "", errors.New("cannot open the backup directory")
+	}
+	var st unix.Stat_t
+	if unix.Fstat(int(parent.Fd()), &st) != nil || st.Uid != uint32(os.Geteuid()) || st.Mode&0077 != 0 {
+		parent.Close()
+		return nil, "", errors.New("choose a private backup directory owned by your account")
+	}
+	return parent, name, nil
+}
+
+func newExportPassphrase(prompt string) ([]byte, error) {
+	phrase, err := promptPassphrase(prompt)
+	if err != nil {
+		return nil, err
+	}
+	if len(phrase) == 0 || !utf8.Valid(phrase) {
+		clear(phrase)
+		return nil, errors.New("enter a nonempty UTF-8 backup passphrase")
+	}
+	again, err := promptPassphrase("Confirm passphrase: ")
+	defer clear(again)
+	if err != nil {
+		clear(phrase)
+		return nil, err
+	}
+	if !bytes.Equal(phrase, again) {
+		clear(phrase)
+		return nil, errors.New("backup passphrases do not match")
+	}
+	return phrase, nil
 }
 
 func restoreAuthority(path, backup, agreement string) error {

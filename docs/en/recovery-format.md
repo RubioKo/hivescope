@@ -1,10 +1,10 @@
-<!-- docs-pair: recovery-format; revision: 7 -->
+<!-- docs-pair: recovery-format; revision: 8 -->
 
 [English](recovery-format.md) | [Español](../es/recovery-format.md) | [Index](README.md)
 
 # Recovering one file on a replacement computer
 
-**Proposed format v1 for the desktop LAN trial.** Ana's original computer is off.
+**Recovery package v1 used by the desktop CLI.** Ana's original computer is off.
 She has her recovery package, its passphrase and access to the provider that
 stored her encrypted file. The package lets her new computer identify that
 provider, prove its right to read and decrypt the result locally. The provider

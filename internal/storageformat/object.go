@@ -18,11 +18,28 @@ import (
 
 const blockSize = 4 << 20
 
+// MaxSnapshotSize is the v1 limit for the original file, before encryption.
+const MaxSnapshotSize = 64 << 20
+
 // SealedObjectSize includes a 16-byte AES-GCM tag for every authenticated
 // block, including the single block of an empty file.
 func (s *Snapshot) SealedObjectSize() uint64 {
-	blocks := max(1, (s.size+blockSize-1)/blockSize)
-	return s.size + 16*blocks
+	return sealedObjectSize(s.size)
+}
+
+func sealedObjectSize(size uint64) uint64 {
+	blocks := max(1, (size+blockSize-1)/blockSize)
+	return size + 16*blocks
+}
+
+func blockParameters(folderID, versionID [16]byte, size uint64, index, count uint32) ([12]byte, []byte) {
+	var nonce [12]byte
+	binary.BigEndian.PutUint32(nonce[8:], index)
+	aad := append([]byte("HiveScope/block/v1\x00"), folderID[:]...)
+	aad = append(aad, versionID[:]...)
+	aad = binary.BigEndian.AppendUint64(aad, size)
+	aad = binary.BigEndian.AppendUint32(aad, index)
+	return nonce, binary.BigEndian.AppendUint32(aad, count)
 }
 
 func newGCM(key [32]byte) (cipher.AEAD, error) {
@@ -76,9 +93,6 @@ func (s *Snapshot) decryptObject(src io.Reader, staged *os.File) error {
 	if err != nil {
 		return err
 	}
-	prefix := append([]byte("HiveScope/block/v1\x00"), s.folderID[:]...)
-	prefix = append(prefix, s.versionID[:]...)
-	prefix = binary.BigEndian.AppendUint64(prefix, s.size)
 	hash := sha256.New()
 	remaining := s.size
 	buffer := make([]byte, int(min(remaining, blockSize))+gcm.Overhead())
@@ -91,10 +105,7 @@ func (s *Snapshot) decryptObject(src io.Reader, staged *os.File) error {
 			return fmt.Errorf("read sealed block %d: %w", index, err)
 		}
 		hash.Write(record) // Open reuses the ciphertext buffer for plaintext.
-		var nonce [12]byte
-		binary.BigEndian.PutUint32(nonce[8:], index)
-		aad := binary.BigEndian.AppendUint32(prefix, index)
-		aad = binary.BigEndian.AppendUint32(aad, uint32(n))
+		nonce, aad := blockParameters(s.folderID, s.versionID, s.size, index, uint32(n))
 		plain, err := gcm.Open(record[:0], nonce[:], record, aad)
 		if err != nil {
 			return fmt.Errorf("authenticate block %d: %w", index, err)

@@ -1,4 +1,4 @@
-<!-- docs-pair: identity-custody; revision: 6 -->
+<!-- docs-pair: identity-custody; revision: 7 -->
 
 [English](identity-custody.md) | [Español](../es/identity-custody.md) | [Index](README.md)
 
@@ -177,8 +177,8 @@ an explicit local IPv4 address and a port. A public enrollment record identifies
 the agreement, the provider, the uploader, the folder authority and the store.
 The provider reopens the existing SQLite index and checks its enrollment and
 grant checkpoint before listening. The listener serves committed items and
-accepts authority-signed grant updates, including revocation. Starting it
-does not open the host to new uploads.
+accepts authority-signed grant updates, including revocation. Only an explicit
+positive `--upload-quota-mib` enables uploads from the enrolled uploader.
 
 The provider uses libsecret in the operator's session. Unlock the encrypted
 `login` collection before starting. Provision one item with the attributes

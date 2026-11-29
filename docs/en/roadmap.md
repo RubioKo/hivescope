@@ -1,4 +1,4 @@
-<!-- docs-pair: roadmap; revision: 13 -->
+<!-- docs-pair: roadmap; revision: 14 -->
 
 [English](roadmap.md) | [Español](../es/roadmap.md) | [Index](README.md)
 
@@ -30,11 +30,13 @@ identity in its login keyring. The owner confirms that agreement with
 `hivescope confirm-owner` using the original terms and a provider fingerprint
 obtained over an independent channel. `hivescope serve` reopens the store.
 `hivescope grant-read` issues the first read grant from the original owner
-profile and can resend its saved signed record if confirmation is lost. Once a
-snapshot and its grant exist, `hivescope recover` fetches and verifies the
-file on the replacement computer. Automated LAN trials run on one Linux
-kernel and exercise a restart after revocation. The command to back up a
-user's file and a trial on separate physical computers are pending.
+profile and can resend its saved signed record if confirmation is lost.
+`backup` encrypts the chosen file and its catalog and obtains a signed receipt
+from the provider that opted in to uploads. `export-recovery` protects the
+reader's package with a passphrase. On a replacement computer, `recover` uses
+that package to locate the saved version through the catalog and verify its
+contents. The automated virtual LAN trials exercise recovery after a restart
+and refusal after revocation. A trial on separate physical computers is pending.
 [Trial procedure and acceptance record](readiness.md)
 
 After confirmation, `export-authority` and `restore-authority` let the owner

@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// Package storageformat reads HiveScope's authenticated v1 storage formats.
+// Package storageformat reads and writes HiveScope's authenticated v1 storage formats.
 package storageformat
 
 import (
+	"crypto/cipher"
 	"crypto/ed25519"
 	"crypto/hkdf"
 	"crypto/sha256"
@@ -50,6 +51,9 @@ func (s *Snapshot) Size() uint64 { return s.size }
 // ObjectLocator identifies the sealed object named in the catalog.
 func (s *Snapshot) ObjectLocator() [32]byte { return s.objectLocator }
 
+// ObjectDigest returns the SHA-256 of the full sealed object from the signed entry.
+func (s *Snapshot) ObjectDigest() [32]byte { return s.objectDigest }
+
 // FromCatalog reports whether this snapshot was verified for this signed scope.
 // An uninitialized snapshot cannot identify an object for a network request.
 func (s *Snapshot) FromCatalog(ctx CatalogContext) bool {
@@ -82,17 +86,12 @@ func OpenCatalog(src io.Reader, ctx CatalogContext) (*Snapshot, error) {
 		return nil, errors.New("catalog length does not match header")
 	}
 	sealed, signature := body[:sealedLen], body[sealedLen:]
-	context := slices.Concat(ctx.FolderID[:], ctx.AgreementID[:], ctx.CatalogLocator[:])
+	context := ctx.boundIdentifiers()
 	signed := slices.Concat([]byte("HiveScope/catalog-sign/v1\x00"), context, header[:], sealed)
 	if !ed25519.Verify(ctx.CatalogVerifyKey[:], signed, signature) {
 		return nil, errors.New("invalid catalog signature")
 	}
-	key, err := hkdf.Key(sha256.New, ctx.FolderReadKey[:], header[4:36], "HiveScope/catalog-key/v1", 32)
-	if err != nil {
-		return nil, fmt.Errorf("derive catalog key: %w", err)
-	}
-	gcm, err := newGCM([32]byte(key))
-	clear(key)
+	gcm, err := ctx.catalogCipher(header[4:36])
 	if err != nil {
 		return nil, err
 	}
@@ -106,7 +105,7 @@ func OpenCatalog(src io.Reader, ctx CatalogContext) (*Snapshot, error) {
 	// The authenticated entry has 90 fixed prefix bytes, the display name
 	// and a 32-byte digest. Its enclosing length has already been bounded.
 	size := binary.BigEndian.Uint64(entry[80:88])
-	if size > 64<<20 {
+	if size > MaxSnapshotSize {
 		return nil, errors.New("snapshot exceeds the v1 file size limit")
 	}
 	nameLen := int(binary.BigEndian.Uint16(entry[88:90]))
@@ -127,4 +126,17 @@ func OpenCatalog(src io.Reader, ctx CatalogContext) (*Snapshot, error) {
 		name:             string(name),
 		objectDigest:     [sha256.Size]byte(entry[90+nameLen:]),
 	}, nil
+}
+
+func (ctx *CatalogContext) boundIdentifiers() []byte {
+	return slices.Concat(ctx.FolderID[:], ctx.AgreementID[:], ctx.CatalogLocator[:])
+}
+
+func (ctx *CatalogContext) catalogCipher(salt []byte) (cipher.AEAD, error) {
+	key, err := hkdf.Key(sha256.New, ctx.FolderReadKey[:], salt, "HiveScope/catalog-key/v1", 32)
+	if err != nil {
+		return nil, fmt.Errorf("derive catalog key: %w", err)
+	}
+	defer clear(key)
+	return newGCM([32]byte(key))
 }

@@ -1,10 +1,10 @@
-<!-- docs-pair: file-catalog; revision: 3 -->
+<!-- docs-pair: file-catalog; revision: 4 -->
 
 [English](../en/file-catalog.md) | [Español](file-catalog.md) | [Índice](README.md)
 
 # Cómo recupera Ana el archivo correcto
 
-**Formato propuesto para la prueba con un solo archivo en la red local.** Ana
+**Formato de un solo archivo que utiliza la CLI de escritorio.** Ana
 abre el paquete de recuperación en otra computadora. El paquete apunta a un
 catálogo cifrado. Tras verificar su firma, el equipo puede abrirlo y averiguar
 qué objeto debe solicitar, qué clave descifra esa versión y qué bytes debe recibir.
@@ -14,8 +14,8 @@ versión quedan dentro del catálogo cifrado. [Paquete de recuperación y autori
 
 ## Cómo se guarda el catálogo
 
-La versión 1 describe un archivo inmutable de entre 0 y 64 MiB. Este límite se
-propone para el primer ensayo. Al exportar el paquete, el propietario fija el
+La versión 1 describe un archivo inmutable de entre 0 y 64 MiB.
+Al exportar el paquete, el propietario fija el
 localizador del catálogo. Cada nueva instantánea recibe localizadores aleatorios
 nuevos y requiere otra exportación que apunte a ella. La exportación anterior
 sigue apuntando a su instantánea original. La autenticación permite saber qué

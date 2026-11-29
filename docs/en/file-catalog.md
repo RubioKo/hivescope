@@ -1,10 +1,10 @@
-<!-- docs-pair: file-catalog; revision: 3 -->
+<!-- docs-pair: file-catalog; revision: 4 -->
 
 [English](file-catalog.md) | [Español](../es/file-catalog.md) | [Index](README.md)
 
 # How Ana recovers the right file
 
-**Proposed single-file format for the LAN trial.** Ana opens her recovery
+**Single-file format used by the desktop CLI.** Ana opens her recovery
 package on a replacement computer. It points to an encrypted catalog.
 After verifying the catalog's signature, her computer can open it to learn
 which object to request, which key opens that version and which bytes to
@@ -14,8 +14,7 @@ inside the encrypted catalog. [Recovery package and read authorization](recovery
 
 ## The catalog at rest
 
-Version 1 describes one immutable file of 0 to 64 MiB. This proposed ceiling
-bounds the first trial. At export time the owner pins the location of this
+Version 1 describes one immutable file of 0 to 64 MiB. At export time the owner pins the location of this
 catalog. A new snapshot gets fresh random locators and needs a new export to
 point to it. The previous export still refers to its original snapshot. Authentication
 establishes which snapshot was signed. A replacement with only an old export

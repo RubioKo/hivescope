@@ -1,4 +1,4 @@
-<!-- docs-pair: identity-custody; revision: 6 -->
+<!-- docs-pair: identity-custody; revision: 7 -->
 
 [English](../en/identity-custody.md) | [Español](identity-custody.md) | [Índice](README.md)
 
@@ -197,8 +197,9 @@ identifica el acuerdo, el proveedor, el propietario de la carpeta que firma los
 permisos, el dispositivo que sube las copias y el almacén. Antes de escuchar,
 el proveedor reabre el índice SQLite y comprueba su inscripción y el estado
 persistente del permiso. Sirve los elementos ya confirmados y acepta cambios
-de permiso firmados por la autoridad, incluida la revocación. Las nuevas subidas
-siguen deshabilitadas.
+de permiso firmados por la autoridad, incluida la revocación. Solo una cuota
+positiva explícita mediante `--upload-quota-mib` habilita las subidas del
+dispositivo registrado.
 
 El proveedor utiliza libsecret en la sesión del operador. Desbloquea la colección
 cifrada `login` antes de arrancar. El perfil requiere una única entrada con los
