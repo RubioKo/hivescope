@@ -1,4 +1,4 @@
-<!-- docs-pair: readiness; revision: 29 -->
+<!-- docs-pair: readiness; revision: 30 -->
 
 [English](readiness.md) | [Español](../es/readiness.md) | [Index](README.md)
 
@@ -119,6 +119,32 @@ cannot replace it. This offline step establishes the peer for future work.
 Issuing a read grant, exporting an authority backup (`HSAB`) and backing up a
 user's file are separate operations outside these enrollment commands.
 
+## Issue the first read grant
+
+Start `hivescope serve` on the confirmed provider. On the original owner's
+Linux computer, unlock the GNOME login keyring. Use the profile that contains
+the matching `owner.json` and `confirmed.json`, and the provider's LAN address.
+
+```sh
+./hivescope grant-read --profile "$HOME/hivescope-owner" --provider 192.168.1.20:4001
+```
+
+The command creates a recovery signing key in the owner's keyring. The folder
+authority signs a generation 1 grant for that key to read the agreement's
+committed catalog and encrypted objects. Before opening a connection, HiveScope
+saves the signed record in `$HOME/hivescope-owner/first-read.grant`. Keep that
+file as the owner's evidence of issuance. It contains the public key and the
+authority's signature. The recovery seed stays in the keyring.
+
+`Read grant confirmed.` means the verified provider acknowledged the SHA-256
+of those exact 198 bytes. If the connection closes before confirmation, keep
+the profile and rerun the same command. The provider may already hold the
+grant. It can confirm an identical retry. If it reports a conflicting record
+or a newer generation, reconcile the two parties' signed records. This command
+always uses generation 1. Creating the encrypted file snapshot and exporting
+its matching read package (`HSRP`) remain separate work.
+[Grant format and key custody](identity-custody.md#issue-the-first-read-grant-on-linux)
+
 ## Restore administrative access
 
 After confirmation, choose a new backup filename in a private directory owned
@@ -162,9 +188,9 @@ read-only connection and transfers just those bytes. If an interruption left
 The operator must open the store with its original enrollment binding and
 supply the signed record returned by `Store.PendingRevocation()`. An error
 requires reconciling the store before continuing. A checkpoint or digest
-alone cannot supply the signature. A fresh
-enrollment has no grant. Issuing the initial grant and exporting evidence from
-the provider still require tooling outside the user CLI.
+alone cannot supply the signature. For an owner who has issued only the initial
+grant through `grant-read`, the owner's latest record is `first-read.grant`.
+Exporting the provider's evidence still requires tooling outside the user CLI.
 [Provider-side extraction in the trial](../../scripts/test-authority-process.py)
 
 Start the enrolled provider. Put the two records in the indicated files and
@@ -562,6 +588,15 @@ one fingerprint digit, substitutes a second provider, and changes the expiry.
 Each case must leave the owner pending. The correct response must confirm the
 agreement, an identical retry must preserve the record, and a different
 provider must be unable to replace it.
+
+The first-grant trial runs the owner and provider in separate Linux accounts
+with independent keyrings. It checks that `first-read.grant` is already on disk
+before the provider handshake. After the provider commits generation 1, a test
+proxy cuts the connection before the owner receives confirmation. The trial
+restarts the provider and runs `grant-read` again. Success requires confirmation
+of the original 198 bytes, the same local grant file and a single generation 1
+record at the provider.
+[First-grant trial](../../scripts/test-first-grant.py)
 
 For administrative recovery, the multiblock case gives a fresh Linux account
 the encrypted authority backup, its passphrase, the separately confirmed

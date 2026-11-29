@@ -60,6 +60,7 @@ install -m 0444 scripts/test-recovery-terminal.py "$work/test-recovery-terminal.
 install -m 0444 scripts/test-serving-process.py "$work/test-serving-process.py"
 install -m 0444 scripts/test-owner-enrollment.py "$work/test-owner-enrollment.py"
 install -m 0444 scripts/test-authority-process.py "$work/test-authority-process.py"
+install -m 0444 scripts/test-first-grant.py "$work/test-first-grant.py"
 test_name=TestIsolatedRecoveryRole
 "$work/conformance.test" -test.list "^$test_name$" | grep -Fxq "$test_name"
 chmod 0711 "$work"
@@ -295,7 +296,7 @@ enrollment_phase() {
 
 test_owner_enrollment() {
   local owner="$work/enrolling-owner" provider="$work/enrolling-provider"
-  local owner_uid owner_gid provider_uid provider_gid password name
+  local owner_uid owner_gid provider_uid provider_gid password provider_password name
   owner_uid=$(id -u games)
   owner_gid=$(id -g games)
   provider_uid=$(id -u nobody)
@@ -309,8 +310,8 @@ test_owner_enrollment() {
     as_identity "$owner_uid" "$owner_gid" "$owner" cat "$name/enrollment.json" |
       as_identity "$provider_uid" "$provider_gid" "$provider" sh -c 'cat >"$1"' sh "$name.json"
   done
-  { od -An -v -N32 -tx1 /dev/urandom | tr -d ' \n'; echo; } |
-    peer_namespace="$provider_namespace" enrollment_phase "$provider_uid" "$provider_gid" "$provider" offer |
+  provider_password=$(od -An -v -N32 -tx1 /dev/urandom | tr -d ' \n')
+  peer_namespace="$provider_namespace" enrollment_phase "$provider_uid" "$provider_gid" "$provider" offer <<<"$provider_password" |
     as_identity "$owner_uid" "$owner_gid" "$owner" sh -c 'cat >fingerprints'
   for name in first second third; do
     as_identity "$provider_uid" "$provider_gid" "$provider" cat "$name/provider.json" |
@@ -318,6 +319,33 @@ test_owner_enrollment() {
   done
   enrollment_phase "$owner_uid" "$owner_gid" "$owner" confirm <<<"$password"
   printf 'Owner enrollment CLI passed: wrong fingerprint and changed terms kept the agreement pending; the verified provider was pinned and a second provider was rejected.\n'
+
+  local trial="$work/test-first-grant.py" binary="$work/hivescope-provider"
+  local log="$work/first-grant-provider.log" owner_log="$work/first-grant-owner.log"
+  as_identity "$provider_uid" "$provider_gid" "$provider" mkfifo -m 0600 grant.control
+  peer_namespace="$provider_namespace" keyring_command "$provider_uid" "$provider_gid" "$provider" \
+    python3 -I "$trial" provider "$binary" <<<"$provider_password" >"$log" 2>&1 &
+  provider_pid=$!
+  wait_for_line "$provider_pid" 'First grant relay ready.' "$log"
+  keyring_command "$owner_uid" "$owner_gid" "$owner" python3 -I "$trial" issue "$binary" \
+    <<<"$password" >"$owner_log" 2>&1 &
+  replacement_pid=$!
+  wait_for_line "$provider_pid" 'First grant connection held.' "$log"
+  # Read the owner's saved bytes before allowing even the pinned handshake.
+  as_identity "$owner_uid" "$owner_gid" "$owner" cat owner/first-read.grant >"$work/before-send.grant"
+  as_identity "$provider_uid" "$provider_gid" "$provider" timeout 5 sh -c 'echo release >grant.control'
+  if ! wait "$replacement_pid"; then
+    cat "$owner_log" >&2
+    return 1
+  fi
+  replacement_pid=
+  wait_for_line "$provider_pid" 'First grant provider restarted.' "$log"
+  as_identity "$provider_uid" "$provider_gid" "$provider" cat accepted.grant | cmp -- "$work/before-send.grant" -
+  keyring_command "$owner_uid" "$owner_gid" "$owner" python3 -I "$trial" retry "$binary" <<<"$password"
+  as_identity "$owner_uid" "$owner_gid" "$owner" cat owner/first-read.grant | cmp -- "$work/before-send.grant" -
+  as_identity "$provider_uid" "$provider_gid" "$provider" timeout 5 sh -c 'echo finish >grant.control'
+  finish_provider "$log"
+  echo 'First read grant CLI passed: the 198 bytes saved before delivery were confirmed unchanged at generation 1 after the lost reply and provider restart.'
 }
 
 test_owner_enrollment

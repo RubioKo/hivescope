@@ -28,7 +28,7 @@ func TestRestoredKeyringEntryBindsFullConfirmedAgreement(t *testing.T) {
 		t.Fatal(err)
 	}
 	digest := sha256.Sum256(terms)
-	var encoded [2 * restoredRecordSize]byte
+	var encoded [2 * boundSeedSize]byte
 	defer clear(encoded[:])
 	hex.Encode(encoded[:2*sha256.Size], digest[:])
 	hex.Encode(encoded[2*sha256.Size:], private[:ed25519.SeedSize])

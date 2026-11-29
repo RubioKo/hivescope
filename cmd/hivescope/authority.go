@@ -9,6 +9,8 @@ import (
 	"io"
 )
 
+const grantReadUsage = "Usage: hivescope grant-read --profile OWNER_DIRECTORY --provider IPv4:PORT\n" +
+	"Issue or resend the confirmed agreement's first read grant from the original Linux owner profile."
 const exportAuthorityUsage = "Usage: hivescope export-authority --profile OWNER_DIRECTORY --output NEW_FILE\n" +
 	"Export the confirmed authority using a separate passphrase entered at the terminal."
 const restoreAuthorityUsage = "Usage: hivescope restore-authority --backup FILE --agreement CONFIRMED_JSON --profile NEW_DIRECTORY\n" +
@@ -23,6 +25,9 @@ func runAuthority(command string, args []string, out, diagnostics io.Writer) int
 	var usage, success string
 	flags.StringVar(&path, "profile", "", "private profile directory")
 	switch command {
+	case "grant-read":
+		usage, success = grantReadUsage, "Read grant confirmed."
+		flags.StringVar(&endpoint, "provider", "", "enrolled provider's LAN endpoint")
 	case "export-authority":
 		usage, success = exportAuthorityUsage, "Authority backup exported."
 		flags.StringVar(&output, "output", "", "new encrypted backup file")
@@ -45,11 +50,14 @@ func runAuthority(command string, args []string, out, diagnostics io.Writer) int
 	if err != nil || flags.NArg() != 0 || path == "" ||
 		(command == "export-authority" && output == "") ||
 		(command == "restore-authority" && (backup == "" || agreement == "")) ||
-		(command == "revoke-access" && (!validEndpoint || ownerGrant == "" || providerGrant == "")) {
+		((command == "revoke-access" || command == "grant-read") && !validEndpoint) ||
+		(command == "revoke-access" && (ownerGrant == "" || providerGrant == "")) {
 		fmt.Fprintln(diagnostics, usage)
 		return 2
 	}
 	switch command {
+	case "grant-read":
+		err = grantRead(path, addr)
 	case "export-authority":
 		err = exportAuthority(path, output)
 	case "restore-authority":

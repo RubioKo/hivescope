@@ -1,4 +1,4 @@
-<!-- docs-pair: identity-custody; revision: 5 -->
+<!-- docs-pair: identity-custody; revision: 6 -->
 
 [English](identity-custody.md) | [Español](../es/identity-custody.md) | [Index](README.md)
 
@@ -133,6 +133,24 @@ An identical confirmation can be retried. A conflicting confirmation preserves
 the first binding. Both steps run offline. This confirmation establishes the
 peer identity for future operations. A read grant, a snapshot and the separate
 authority backup each require their own operation.
+
+### Issue the first read grant on Linux
+
+`grant-read` uses the original owner's confirmed profile. For this first grant
+the CLI fixes the generation at 1 and the scope to reads of the agreement's
+committed catalog and objects. It generates an independent Ed25519 recovery
+signing key in the owner's unlocked GNOME login keyring, binds it to the
+confirmed agreement and reuses it on retries. The provider receives the
+recovery **public** key in the 198-byte record signed by the folder authority.
+Exporting a usable read package also requires the separate folder and catalog
+material.
+
+Before contacting the provider, the owner CLI durably saves the exact signed
+record as `first-read.grant` in its private profile with mode `0600`.
+A retry verifies the saved record and sends those same bytes. Confirmation
+requires the full record's SHA-256 from the authenticated provider. A missing
+reply leaves delivery unconfirmed. A conflicting record or later generation
+at the provider leaves the local evidence available for reconciliation.
 
 ### Identity for the foreground Linux provider
 

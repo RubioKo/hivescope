@@ -43,21 +43,29 @@ func readAdministrativeProfile(dir *os.File) (providerProfile, error) {
 
 const authorityPrompt = "Authority backup passphrase: "
 
+func readConfirmedOwner(dir *os.File) (providerProfile, providerProfile, error) {
+	owner, err := readPrivateEnrollment(int(dir.Fd()), "owner.json", false)
+	if err != nil {
+		return providerProfile{}, providerProfile{}, errors.New("cannot read the original owner enrollment")
+	}
+	p, err := readPrivateEnrollment(int(dir.Fd()), confirmedRecord, true)
+	terms := p
+	terms.storeID, terms.agreement.ProviderKey = [32]byte{}, [32]byte{}
+	if err != nil || !validConfirmedAgreement(p) || terms != owner {
+		return providerProfile{}, providerProfile{}, errors.New("a matching confirmed owner agreement is required")
+	}
+	return owner, p, nil
+}
+
 func exportAuthority(path, output string) error {
 	dir, err := os.OpenFile(filepath.Clean(path), unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_RDONLY, 0)
 	if err != nil {
 		return errors.New("cannot open the original owner profile")
 	}
 	defer dir.Close()
-	owner, err := readPrivateEnrollment(int(dir.Fd()), "owner.json", false)
+	owner, p, err := readConfirmedOwner(dir)
 	if err != nil {
-		return errors.New("cannot read the original owner enrollment")
-	}
-	p, err := readPrivateEnrollment(int(dir.Fd()), confirmedRecord, true)
-	terms := p
-	terms.storeID, terms.agreement.ProviderKey = [32]byte{}, [32]byte{}
-	if err != nil || !validConfirmedAgreement(p) || terms != owner {
-		return errors.New("a matching confirmed agreement is required before export")
+		return err
 	}
 	parentPath, name := filepath.Split(output)
 	if name == "" || name == "." || name == ".." {

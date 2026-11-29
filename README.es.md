@@ -1,4 +1,4 @@
-<!-- docs-pair: home; revision: 24 -->
+<!-- docs-pair: home; revision: 25 -->
 
 [English](README.md) | Español
 
@@ -43,6 +43,12 @@ la red local. El ejemplo usa `192.168.1.20:4001`.
 ```shell
 hivescope serve --profile "$HOME/hivescope-provider" --listen 192.168.1.20:4001
 ```
+
+Con el proveedor en marcha, el propietario original usa `hivescope grant-read`
+para autorizar la primera clave de recuperación del acuerdo. El comando guarda
+el permiso firmado en el perfil del propietario antes de enviarlo. Si se pierde
+la respuesta, al repetir el comando se reenvía el mismo permiso.
+[Emitir el primer permiso de lectura](docs/es/readiness.md#emitir-el-primer-permiso-de-lectura)
 
 En el equipo de reemplazo, elige tu paquete de recuperación y un nombre nuevo
 en una carpeta privada existente.

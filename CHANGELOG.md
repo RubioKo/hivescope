@@ -18,6 +18,8 @@
 - Added Linux commands `export-authority`, `restore-authority` and `revoke-access`.
   An owner can restore the encrypted authority in a new profile and revoke a
   confirmed agreement's read grant using both parties' signed records.
+- Added `grant-read` for the original Linux owner profile. It saves the first
+  signed read grant before delivery and resends it if the acknowledgment is lost.
 
 - Se definieron el diseño y la hoja de ruta de la red comunitaria P2P HiveScope.
 - Se añadieron documentación y reglas de contribución equivalentes en inglés y español.
@@ -37,3 +39,6 @@
   `revoke-access`. El propietario puede restaurar la autoridad cifrada en un perfil
   nuevo y revocar el permiso de lectura del acuerdo confirmado usando los registros
   firmados que conservan ambas partes.
+- Se añadió `grant-read` para el perfil Linux del propietario original. Guarda
+  el primer permiso de lectura firmado antes de enviarlo y lo reenvía si se pierde
+  la confirmación.

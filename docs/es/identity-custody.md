@@ -1,4 +1,4 @@
-<!-- docs-pair: identity-custody; revision: 5 -->
+<!-- docs-pair: identity-custody; revision: 6 -->
 
 [English](../en/identity-custody.md) | [Español](identity-custody.md) | [Índice](README.md)
 
@@ -147,6 +147,27 @@ idéntica. Un intento incompatible conserva la primera vinculación. Ambos pasos
 se ejecutan sin contactar al proveedor. La confirmación establece su identidad
 para operaciones futuras. El permiso de lectura, la copia del archivo y la
 copia separada de la autoridad requieren sus propias operaciones.
+
+### Emitir el primer permiso de lectura en Linux
+
+`grant-read` usa el perfil confirmado del propietario original. Para este
+primer permiso, la CLI fija la generación en 1 y autoriza la lectura del
+catálogo y los objetos confirmados del acuerdo. Genera una clave de firma
+Ed25519 de recuperación independiente en el llavero de inicio de sesión de
+GNOME desbloqueado, la vincula al acuerdo confirmado y la reutiliza en cada
+reintento. El proveedor recibe la clave **pública** de recuperación dentro del
+registro de 198 bytes firmado por la autoridad de la carpeta. Para exportar
+un paquete de lectura utilizable hacen falta también las claves de la carpeta
+y del catálogo.
+
+Antes de contactar al proveedor, la CLI del propietario guarda de forma
+duradera los bytes exactos del registro como `first-read.grant` en su perfil
+privado, con modo `0600`. Al reintentar, verifica el registro guardado y
+reenvía esos mismos bytes. La confirmación exige recibir del proveedor
+autenticado el SHA-256 de todo el registro. Si se pierde la respuesta,
+el envío queda pendiente de confirmación. Si el proveedor tiene un registro
+en conflicto o una generación posterior, el propietario conserva la evidencia
+local para reconciliar el estado.
 
 ### Identidad del proveedor en primer plano en Linux
 
