@@ -24,7 +24,7 @@ import (
 const usage = "Usage: hivescope recover --package FILE --destination NEW_FILE\n" +
 	"Choose a new file in a private local directory. Enter the package passphrase at the terminal prompt."
 
-const allUsage = initUsage + "\n\n" + serveUsage + "\n\n" + usage
+const allUsage = initOwnerUsage + "\n\n" + initUsage + "\n\n" + confirmOwnerUsage + "\n\n" + serveUsage + "\n\n" + usage
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -35,11 +35,17 @@ func run(args []string, out, diagnostics io.Writer) int {
 		fmt.Fprintln(out, allUsage)
 		return 0
 	}
-	if len(args) > 0 && args[0] == "serve" {
-		return runServe(args[1:], out, diagnostics)
-	}
-	if len(args) > 0 && args[0] == "init-provider" {
-		return runInitProvider(args[1:], out, diagnostics)
+	if len(args) > 0 {
+		switch args[0] {
+		case "init-owner":
+			return runInitOwner(args[1:], out, diagnostics)
+		case "init-provider":
+			return runInitProvider(args[1:], out, diagnostics)
+		case "confirm-owner":
+			return runConfirmOwner(args[1:], out, diagnostics)
+		case "serve":
+			return runServe(args[1:], out, diagnostics)
+		}
 	}
 	if len(args) == 0 || args[0] != "recover" {
 		fmt.Fprintln(diagnostics, allUsage)

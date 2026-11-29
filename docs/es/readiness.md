@@ -1,4 +1,4 @@
-<!-- docs-pair: readiness; revision: 27 -->
+<!-- docs-pair: readiness; revision: 28 -->
 
 [English](../en/readiness.md) | [Español](readiness.md) | [Índice](README.md)
 
@@ -29,17 +29,35 @@ reemplazo conserva la copia recuperada y recibe cero bytes tanto del catálogo
 como del objeto en las nuevas lecturas. Recuperar el archivo en otra
 computadora física sigue siendo parte del ensayo en red local.
 
-## Dar de alta un proveedor Linux
+## Dar de alta al propietario en Linux
 
-Compila desde la raíz del repositorio con Go 1.26 o posterior, cgo, un
-compilador de C, `pkg-config` y los archivos de desarrollo de SQLite 3 y
-libsecret. Usa la cuenta Linux que ejecutará el proveedor. En esa misma
-sesión de escritorio, desbloquea su llavero de inicio de sesión de GNOME
-protegido por contraseña.
+En cada equipo Linux, compila desde la raíz del repositorio con Go 1.26 o
+posterior, cgo, un compilador de C, `pkg-config` y los archivos de desarrollo
+de SQLite 3 y libsecret. En cada equipo usa su propia cuenta y desbloquea en
+esa sesión de escritorio el llavero de inicio de GNOME cifrado con contraseña.
 
 ```sh
 CGO_ENABLED=1 go build -mod=readonly -o hivescope ./cmd/hivescope
 ```
+
+En el equipo del propietario, elige una ruta de perfil nueva dentro de un
+directorio que te pertenezca y que solo tú puedas modificar. El ejemplo empieza
+el 1 de enero de 2027 y vence al inicio del 1 de febrero. Sustituye las dos
+fechas por las de inicio y vencimiento acordadas con el proveedor en UTC.
+
+```sh
+./hivescope init-owner --profile "$HOME/hivescope-owner" \
+  --start 2027-01-01T00:00:00Z --expiry 2027-02-01T00:00:00Z
+```
+
+Entrega al proveedor una copia de `$HOME/hivescope-owner/enrollment.json`
+por un canal de confianza fuera de la red. Comunícale las huellas completas
+de autoridad y de subida que muestra el comando para que compruebe las claves.
+El llavero conserva las dos claves privadas y un resumen de los siete campos
+públicos originales. El acuerdo sigue **pendiente**. Si se interrumpe el alta,
+conserva el directorio provisional y reintenta con el mismo perfil y fechas.
+
+## Dar de alta un proveedor Linux
 
 Obtén del dueño de la carpeta el archivo público del acuerdo por un canal de
 confianza fuera de la red. Compara las huellas de las claves de la autoridad
@@ -62,8 +80,8 @@ y que solo tú puedas modificar. En este ejemplo se usa tu directorio personal.
 ```
 
 Si el alta termina correctamente, verás `Provider initialized.` y la huella
-SHA-256 de los bytes de la clave pública. Entrega al dueño la clave
-`provider_key` de `provider.json` por el canal de confianza y comparen la huella.
+SHA-256 de los bytes de la clave pública. Entrega al propietario una copia de
+`$HOME/hivescope-provider/provider.json` por el canal de confianza fuera de la red.
 La clave privada del proveedor queda en el llavero. El almacén SQLite recién
 creado está vacío y carece de permisos de lectura. Sigue pendiente el comando
 para hacer la copia de seguridad de un archivo del usuario.
@@ -76,6 +94,38 @@ pendiente en su lugar y reintenta con las mismas rutas de perfil y de
 inscripción. HiveScope puede completar el alta si verifica el almacén y la
 clave originales. Si falla la verificación, el perfil queda fuera de línea.
 Usa `serve` para reabrir un perfil ya preparado.
+
+## Confirmar al proveedor en el equipo del propietario
+
+Usa para el perfil del propietario un sistema de archivos local de Linux con
+archivos temporales sin nombre (`O_TMPFILE`) y sincronización de directorios.
+HiveScope utiliza estas funciones y `/proc/self/fd` para guardar completa la
+confirmación y conservar cualquier acuerdo previo.
+
+Obtén los 64 dígitos hexadecimales que figuran tras `Provider key SHA-256:`
+directamente de la terminal del proveedor o pídele al operador que te los lea
+por una llamada cuya autenticidad puedas verificar de forma independiente.
+Si extrajeras la huella esperada del archivo devuelto, una clave sustituida
+podría validarse a sí misma. En la terminal del propietario, ejecuta la
+primera línea, introduce la huella de confianza y pulsa Intro. Ejecuta el
+segundo comando con la ruta del archivo recibido.
+
+```sh
+read -r PROVIDER_FINGERPRINT
+./hivescope confirm-owner --profile "$HOME/hivescope-owner" \
+  --provider provider.json --fingerprint "$PROVIDER_FINGERPRINT"
+```
+
+`Agreement confirmed.` indica que la clave del proveedor coincide con la
+huella, que los siete campos coinciden con los acordados y que el llavero del
+propietario los ha verificado. El perfil privado contiene ahora `confirmed.json`
+con la clave del proveedor y el identificador del almacén. Una discrepancia
+deja el acuerdo pendiente. Si se interrumpe la operación, reintenta con los
+mismos datos. Repetir una confirmación idéntica conserva el registro. Otro
+proveedor o almacén no puede sustituir al primero. Este paso local establece
+la identidad del proveedor para el trabajo posterior. Emitir un permiso de
+lectura, exportar la copia de la autoridad (`HSAB`) y guardar un archivo del
+usuario son operaciones independientes del alta.
 
 ## Iniciar el proveedor ya preparado
 
@@ -478,6 +528,13 @@ y vuelve a iniciarlos con la misma cuenta. Deben coincidir los bytes del
 perfil y el dispositivo e inodo tanto del directorio del almacén como del
 índice SQLite. El equipo remoto debe autenticar al mismo proveedor y recibir
 un rechazo al presentar la generación 7.
+
+El [ensayo de alta del propietario](../../scripts/test-owner-enrollment.py)
+ejecuta los comandos de cada parte con perfiles y llaveros distintos. Cambia
+un dígito de la huella, usa la identidad de un segundo proveedor y altera
+el vencimiento. Cada caso debe dejar el acuerdo pendiente. La respuesta
+correcta debe confirmarlo, un reintento idéntico debe conservar el registro y
+un proveedor distinto debe recibir un rechazo si intenta sustituir al primero.
 
 ### Guardar en el destino elegido
 

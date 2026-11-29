@@ -1,4 +1,4 @@
-<!-- docs-pair: home; revision: 22 -->
+<!-- docs-pair: home; revision: 23 -->
 
 [English](README.md) | Español
 
@@ -13,14 +13,21 @@ equipos que puedan ayudarte. Si quieres prestar recursos, eliges qué compartes,
 y cuándo. Las máquinas se encargan de coordinarlo.
 
 **El prototipo de escritorio recupera un archivo cifrado a través de la red local.**
-En Linux, desbloquea el llavero de inicio de sesión de GNOME. Para dar de
-alta un proveedor con un acuerdo nuevo, usa el archivo de inscripción pública
-verificado con el dueño de la carpeta y elige un directorio nuevo para el
-perfil. HiveScope crea un almacén vacío y guarda su clave privada en tu llavero.
+En el equipo Linux del propietario, `hivescope init-owner` genera un archivo
+público `enrollment.json` con las fechas acordadas y conserva las claves
+privadas en el llavero de inicio de sesión de GNOME. Entrega al proveedor
+una copia del archivo por un canal de confianza fuera de la red. En el equipo
+Linux del proveedor, desbloquea su propio llavero de GNOME y elige un directorio
+nuevo para el perfil del almacén vacío.
 
 ```shell
 hivescope init-provider --profile "$HOME/hivescope-provider" --enrollment enrollment.json
 ```
+
+Devuelve al propietario el archivo público `provider.json`. El propietario
+ejecuta `hivescope confirm-owner` con la huella completa que muestra la terminal
+del proveedor, obtenida por un canal independiente del archivo. El acuerdo
+queda confirmado cuando coinciden la huella y los términos originales.
 
 Para iniciar o reiniciar ese proveedor, usa el mismo perfil y su dirección en
 la red local. El ejemplo usa `192.168.1.20:4001`.
@@ -50,7 +57,7 @@ una copia sintética y utiliza dos equipos virtuales conectados en una sola
 máquina Linux. Quedan pendientes el comando para hacer la copia de seguridad
 y el ensayo con dos computadoras físicas.
 El cómputo privado y el alojamiento de servicios son hitos posteriores.
-[Dar de alta el proveedor y recuperar un archivo](docs/es/readiness.md#dar-de-alta-un-proveedor-linux) · [Visión del proyecto](docs/es/vision.md) · [Hoja de ruta](docs/es/roadmap.md)
+[Dar de alta al propietario y al proveedor y recuperar un archivo](docs/es/readiness.md#dar-de-alta-al-propietario-en-linux) · [Visión del proyecto](docs/es/vision.md) · [Hoja de ruta](docs/es/roadmap.md)
 
 ![Un mapa mundial conecta tres escenas. Una viajera abre una carpeta privada en su celular, otra persona trabaja en su portátil y una voluntaria ofrece recursos desde su computadora de escritorio.](assets/story/worldwide-network.jpg)
 

@@ -9,8 +9,6 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -18,7 +16,6 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
-	"time"
 
 	"github.com/RubioKo/hivescope/internal/grantstore"
 	"github.com/RubioKo/hivescope/internal/lan"
@@ -32,7 +29,7 @@ var (
 	errOwnerEnrollment = errors.New("invalid public enrollment; check the seven fields, independent public keys and UTC agreement dates")
 	errInitLocation    = errors.New("choose a new profile name under an existing directory you own that other accounts cannot modify")
 	errInitPending     = errors.New("could not confirm initialization; keep the .hivescope-init-* directory, unlock the original keyring and retry with the same enrollment")
-	errInitExists      = errors.New("profile destination already exists; use serve for a prepared profile")
+	errInitExists      = errors.New("profile destination already exists; keep the existing profile")
 )
 
 func initProvider(path, enrollment string) ([32]byte, error) {
@@ -50,16 +47,7 @@ func initProvider(path, enrollment string) ([32]byte, error) {
 }
 
 func readOwnerEnrollment(path string) (providerProfile, error) {
-	file, err := os.OpenFile(path, packageReadFlags|unix.O_NOFOLLOW, 0)
-	if err != nil {
-		return providerProfile{}, errOwnerEnrollment
-	}
-	defer file.Close()
-	info, err := file.Stat()
-	if err != nil || !info.Mode().IsRegular() {
-		return providerProfile{}, errOwnerEnrollment
-	}
-	p, err := readProfileJSON(file, false)
+	p, err := readPublicEnrollment(path, false)
 	if err != nil || p.agreement.Start.IsZero() || p.agreement.AuthorityKey == p.uploader ||
 		!storageformat.ValidEd25519Key(p.agreement.AuthorityKey[:]) || !storageformat.ValidEd25519Key(p.uploader[:]) {
 		return providerProfile{}, errOwnerEnrollment
@@ -67,9 +55,51 @@ func readOwnerEnrollment(path string) (providerProfile, error) {
 	return p, nil
 }
 
+func readPublicEnrollment(path string, local bool) (providerProfile, error) {
+	file, err := os.OpenFile(path, packageReadFlags|unix.O_NOFOLLOW, 0)
+	if err != nil {
+		return providerProfile{}, errProfile
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return providerProfile{}, errProfile
+	}
+	return readProfileJSON(file, local)
+}
+
 func initializeProfile(ctx context.Context, path string, owner providerProfile,
 	save func(context.Context, [32]byte, []byte) error, verify func(context.Context, [32]byte) error) ([32]byte, error) {
-	var zero [32]byte
+	create := func(dir *os.File, stagePath string) (providerProfile, error) {
+		return createStagedProvider(ctx, dir, stagePath, owner, save)
+	}
+	resume := func(dir *os.File, stagePath string) (providerProfile, error) {
+		p, err := readPrivateEnrollment(int(dir.Fd()), "provider.json", true)
+		if err != nil {
+			return p, errInitPending
+		}
+		terms := p
+		terms.storeID, terms.agreement.ProviderKey = [32]byte{}, [32]byte{}
+		if terms != owner {
+			return p, errors.New("pending initialization belongs to a different enrollment; keep its original files")
+		}
+		if verify(ctx, p.agreement.ProviderKey) != nil {
+			return p, errInitPending
+		}
+		provider, err := lan.OpenRecoveryProvider(filepath.Join(stagePath, "store"), p.storeID, p.agreement, p.uploader)
+		if err != nil || provider.Close() != nil {
+			return p, errInitPending
+		}
+		return p, nil
+	}
+	p, err := publishNewProfile(ctx, path, create, resume)
+	return p.agreement.ProviderKey, err
+}
+
+// Both roles publish a complete private directory only after their keyring
+// write. A retry must recognize that role's staged files and original keys.
+func publishNewProfile(ctx context.Context, path string, create, resume func(*os.File, string) (providerProfile, error)) (providerProfile, error) {
+	var zero providerProfile
 	dest, err := filepath.Abs(path)
 	if err != nil {
 		return zero, errInitLocation
@@ -127,10 +157,10 @@ func initializeProfile(ctx context.Context, path string, owner providerProfile,
 		if parent.Sync() != nil {
 			err = errors.New("could not persist the staging directory")
 		} else {
-			profile, err = createStagedProvider(ctx, dir, stagePath, owner, save)
+			profile, err = create(dir, stagePath)
 		}
 		if err != nil {
-			if errors.Is(err, errProviderIdentityWriteUncertain) {
+			if errors.Is(err, errVaultWriteUncertain) {
 				return zero, errInitPending
 			}
 			// Only a directory created by this invocation can be discarded.
@@ -141,21 +171,9 @@ func initializeProfile(ctx context.Context, path string, owner providerProfile,
 			return zero, err
 		}
 	} else {
-		profile, err = readLocalProfile(fd, "provider.json")
+		profile, err = resume(dir, stagePath)
 		if err != nil {
-			return zero, errInitPending
-		}
-		terms := profile
-		terms.storeID, terms.agreement.ProviderKey = zero, zero
-		if terms != owner {
-			return zero, errors.New("pending initialization belongs to a different enrollment; keep its original files")
-		}
-		if err = verify(ctx, profile.agreement.ProviderKey); err != nil {
-			return zero, errInitPending
-		}
-		provider, err := lan.OpenRecoveryProvider(filepath.Join(stagePath, "store"), profile.storeID, profile.agreement, profile.uploader)
-		if err != nil || provider.Close() != nil {
-			return zero, errInitPending
+			return zero, err
 		}
 	}
 	// Renaming the whole directory preserves the inode to which SQLite is
@@ -164,9 +182,9 @@ func initializeProfile(ctx context.Context, path string, owner providerProfile,
 		return zero, errInitPending
 	}
 	if parent.Sync() != nil {
-		return zero, errors.New("profile published but the final directory sync failed; keep it and check the local filesystem before using serve")
+		return zero, errors.New("profile published but the final directory sync failed; keep it and check the local filesystem")
 	}
-	return profile.agreement.ProviderKey, nil
+	return profile, nil
 }
 
 func sameStage(parent int, name string, held unix.Stat_t) bool {
@@ -188,19 +206,7 @@ func createStagedProvider(ctx context.Context, dir *os.File, path string, profil
 		return profile, errors.New("could not prepare the empty provider store")
 	}
 
-	a := profile.agreement
-	record := map[string]any{
-		"version": 1, "store_id": hex.EncodeToString(profile.storeID[:]),
-		"provider_key": hex.EncodeToString(a.ProviderKey[:]), "authority_key": hex.EncodeToString(a.AuthorityKey[:]),
-		"uploader_key": hex.EncodeToString(profile.uploader[:]), "folder_id": hex.EncodeToString(a.FolderID[:]),
-		"agreement_id": hex.EncodeToString(a.AgreementID[:]), "start": a.Start.Format(time.RFC3339Nano), "expiry": a.Expiry.Format(time.RFC3339Nano),
-	}
-	fd, err := unix.Openat(int(dir.Fd()), "provider.json", unix.O_CREAT|unix.O_EXCL|unix.O_WRONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0600)
-	if err != nil {
-		return profile, errors.New("could not create provider.json")
-	}
-	file := os.NewFile(uintptr(fd), "provider.json")
-	if err := errors.Join(json.NewEncoder(file).Encode(record), file.Sync(), file.Close(), dir.Sync()); err != nil {
+	if err := writeStagedEnrollment(dir, "provider.json", profile, true); err != nil {
 		return profile, errors.New("could not persist the provider enrollment")
 	}
 	if err := ctx.Err(); err != nil {
@@ -208,5 +214,19 @@ func createStagedProvider(ctx context.Context, dir *os.File, path string, profil
 	}
 	// The first 32 bytes are the seed. Using the slice avoids making a
 	// second long-lived private-key allocation.
-	return profile, save(ctx, a.ProviderKey, private[:ed25519.SeedSize])
+	return profile, save(ctx, profile.agreement.ProviderKey, private[:ed25519.SeedSize])
+}
+
+func writeStagedEnrollment(dir *os.File, name string, p providerProfile, local bool) error {
+	record, err := encodeEnrollment(p, local)
+	if err != nil {
+		return err
+	}
+	fd, err := unix.Openat(int(dir.Fd()), name, unix.O_CREAT|unix.O_EXCL|unix.O_WRONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0600)
+	if err != nil {
+		return err
+	}
+	file := os.NewFile(uintptr(fd), name)
+	_, err = file.Write(record)
+	return errors.Join(err, file.Sync(), file.Close(), dir.Sync())
 }

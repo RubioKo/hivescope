@@ -1,4 +1,4 @@
-<!-- docs-pair: readiness; revision: 27 -->
+<!-- docs-pair: readiness; revision: 28 -->
 
 [English](readiness.md) | [Español](../es/readiness.md) | [Index](README.md)
 
@@ -26,16 +26,35 @@ After revocation and a provider restart, the same replacement retains its
 recovered file and receives zero bytes on each new catalog and object read.
 Recovery on a separate physical computer remains part of the LAN trial.
 
-## Initialize a Linux provider
+## Enroll a folder owner on Linux
 
-Build from the repository root with Go 1.26 or later, cgo, a C compiler,
-`pkg-config` and the development files for SQLite 3 and libsecret. Use the
-Linux account that will run the provider. Unlock its password-protected GNOME
-login keyring in the same desktop session.
+Build on each Linux computer from the repository root with Go 1.26 or later,
+cgo, a C compiler, `pkg-config` and the development files for SQLite 3 and
+libsecret. On each computer use its own account and unlock its encrypted,
+password-protected GNOME login keyring in that desktop session.
 
 ```sh
 CGO_ENABLED=1 go build -mod=readonly -o hivescope ./cmd/hivescope
 ```
+
+On the owner's computer, choose a new profile under a directory you own
+and that only you can modify. Use the UTC start and expiry agreed with the
+provider. The example runs from January 1 through the start of February 1
+in 2027. Replace both timestamps with your agreed term.
+
+```sh
+./hivescope init-owner --profile "$HOME/hivescope-owner" \
+  --start 2027-01-01T00:00:00Z --expiry 2027-02-01T00:00:00Z
+```
+
+Send a copy of `$HOME/hivescope-owner/enrollment.json` to the provider over
+a trusted offline channel. Give the provider the full authority and uploader
+fingerprints displayed by the command so it can check the keys. The keyring
+holds the two private keys and a digest of the original seven public fields.
+The owner's enrollment is **pending**. If initialization was interrupted, keep
+its staging directory and rerun the command with the same profile and dates.
+
+## Initialize a Linux provider
 
 Obtain the agreed public enrollment file from the folder owner over a
 trusted offline channel. Compare the fingerprints of the authority and uploader
@@ -57,8 +76,8 @@ can modify. In this example the parent is your home directory.
 ```
 
 On success, the command prints `Provider initialized.` and the SHA-256
-fingerprint of its raw public key. Send the owner the `provider_key` from
-`provider.json` over the trusted channel and compare that fingerprint. The
+fingerprint of its raw public key. Send the owner a copy of the public
+`$HOME/hivescope-provider/provider.json` over the trusted offline channel. The
 provider's private key stays in the keyring. The new SQLite store is empty and
 has no read grants. Backing up a user's file still needs a separate command.
 [Enrollment and key custody](identity-custody.md)
@@ -69,6 +88,35 @@ the keyring entry. If the result is uncertain, leave the pending directory in
 place and retry with the same profile and enrollment paths. HiveScope can
 finish when it verifies the original store and its key. An unverifiable
 profile stays offline. Use `serve` to reopen a completed profile.
+
+## Confirm the provider on the owner's computer
+
+Place the owner profile on a local Linux filesystem with unnamed temporary
+files (`O_TMPFILE`) and directory synchronization. HiveScope uses these and
+`/proc/self/fd` to publish a complete confirmation without replacing one.
+
+Obtain the 64 hexadecimal digits printed after `Provider key SHA-256:`
+directly from the provider's terminal or ask the operator to read them over
+an independently authenticated call. Taking the expected fingerprint from
+the returned file would let a substituted key vouch for itself.
+In the owner's terminal, run the first line, enter that trusted fingerprint
+and press Enter. Run the second command with the path to the returned file.
+
+```sh
+read -r PROVIDER_FINGERPRINT
+./hivescope confirm-owner --profile "$HOME/hivescope-owner" \
+  --provider provider.json --fingerprint "$PROVIDER_FINGERPRINT"
+```
+
+`Agreement confirmed.` means the provider key matched that fingerprint,
+all seven original terms matched and the owner's keyring verified them.
+The private owner profile now holds `confirmed.json` with the provider
+key and store ID. A mismatch leaves the enrollment pending. After an
+interruption, retry the same command with the original inputs. Repeating an
+identical confirmation preserves the record. A conflicting provider or store
+cannot replace it. This offline step establishes the peer for future work.
+Issuing a read grant, exporting an authority backup (`HSAB`) and backing up a
+user's file are separate operations outside these enrollment commands.
 
 ## Start the prepared provider
 
@@ -444,6 +492,13 @@ The trial stops both `serve` and GNOME Keyring and starts them again using the
 same account. The profile bytes and the filesystem device and inode for both
 the store directory and SQLite index must match. The peer must authenticate
 the same provider and receive a rejection for generation 7.
+
+The [owner enrollment trial](../../scripts/test-owner-enrollment.py) runs
+the owner and provider commands with separate profiles and keyrings. It changes
+one fingerprint digit, substitutes a second provider, and changes the expiry.
+Each case must leave the owner pending. The correct response must confirm the
+agreement, an identical retry must preserve the record, and a different
+provider must be unable to replace it.
 
 ### Save at a chosen destination
 

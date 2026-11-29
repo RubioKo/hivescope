@@ -1,4 +1,4 @@
-<!-- docs-pair: home; revision: 22 -->
+<!-- docs-pair: home; revision: 23 -->
 
 English | [Español](README.es.md)
 
@@ -12,14 +12,20 @@ for your community, the app will look for computers that can help. If you want t
 resources, you choose what to share, how much and when. The computers coordinate the work.
 
 **The desktop prototype recovers one encrypted file across a local network.**
-On Linux, unlock your GNOME login keyring. To set up a provider for a new
-agreement, use the owner's verified public enrollment file and choose a new
-profile directory. HiveScope creates an empty store and saves its private
-identity in your keyring.
+On the owner's Linux computer, `hivescope init-owner` generates a public
+`enrollment.json` for the agreed dates and keeps the private keys in the GNOME
+login keyring. Send the provider a copy of this file over a trusted offline
+channel. On the provider's Linux computer, unlock its own GNOME login keyring
+and choose a new profile directory for the empty store.
 
 ```shell
 hivescope init-provider --profile "$HOME/hivescope-provider" --enrollment enrollment.json
 ```
+
+Return the public `provider.json` to the owner. The owner runs
+`hivescope confirm-owner` with the full fingerprint displayed on the
+provider's terminal, obtained independently of the file. The agreement
+becomes confirmed when the fingerprint and the original terms match.
 
 Start or restart that provider with the same profile and its LAN address.
 This example uses `192.168.1.20:4001`.
@@ -47,7 +53,7 @@ package at the provider. The automated trial prepares a synthetic snapshot
 and uses two virtual LAN hosts on one Linux machine. A backup command and a
 trial on two physical computers are pending. Private computing and service
 hosting are future milestones.
-[Set up the provider and recover a file](docs/en/readiness.md#initialize-a-linux-provider) · [Project vision](docs/en/vision.md) · [Roadmap](docs/en/roadmap.md)
+[Enroll the owner and provider and recover a file](docs/en/readiness.md#enroll-a-folder-owner-on-linux) · [Project vision](docs/en/vision.md) · [Roadmap](docs/en/roadmap.md)
 
 ![A world map connects three scenes. A traveler opens a private folder on a phone, a creator works on a laptop and a volunteer offers resources from a desktop.](assets/story/worldwide-network.jpg)
 

@@ -8,7 +8,8 @@ Spanish guidance: [contribution guide](docs/es/contributing.md) and
 
 ## Current scope
 
-HiveScope has commands to initialize and serve a Linux store and recover one file,
+HiveScope has commands to enroll an owner and provider on Linux, confirm the
+provider's fingerprint, serve a prepared store and recover one file. It has
 offline Go tests and a virtual LAN trial.
 Use the bilingual roadmap to
 distinguish proposals from shipped features and measured results. The first

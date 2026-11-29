@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"net/netip"
+	"time"
 )
 
 func servePrepared(string, netip.AddrPort, io.Writer) error {
@@ -16,4 +17,12 @@ func servePrepared(string, netip.AddrPort, io.Writer) error {
 
 func initProvider(string, string) ([32]byte, error) {
 	return [32]byte{}, errors.New("preparing a provider requires a Linux build with cgo, SQLite and libsecret")
+}
+
+func initOwner(string, time.Time, time.Time) (providerProfile, error) {
+	return providerProfile{}, errors.New("owner enrollment requires a Linux build with cgo and the GNOME login keyring")
+}
+
+func confirmOwner(string, string, [32]byte) error {
+	return errors.New("owner confirmation requires a Linux build with cgo and the GNOME login keyring")
 }

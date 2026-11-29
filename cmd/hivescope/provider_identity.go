@@ -13,6 +13,15 @@ import (
 
 var errProviderIdentity = errors.New("provider identity unavailable; check the enrollment and unlocked GNOME login keyring")
 
+func seedMatchesKey(seed []byte, pin [32]byte) bool {
+	if len(seed) != ed25519.SeedSize {
+		return false
+	}
+	private := ed25519.NewKeyFromSeed(seed)
+	defer clear(private)
+	return bytes.Equal(private[ed25519.SeedSize:], pin[:])
+}
+
 // UnmarshalEd25519PrivateKey keeps the supplied 64-byte backing slice. Retain
 // it so the caller can clear that allocation after the handshake finishes.
 type providerIdentity struct {
@@ -20,18 +29,23 @@ type providerIdentity struct {
 	material ed25519.PrivateKey
 }
 
-func decodeProviderIdentity(encoded []byte, pin [32]byte) (crypto.PrivKey, error) {
-	if len(encoded) != 2*ed25519.SeedSize {
-		return nil, errProviderIdentity
+func decodeKeyHex(dst, encoded []byte) bool {
+	if len(encoded) != hex.EncodedLen(len(dst)) {
+		return false
 	}
 	for _, c := range encoded {
 		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
-			return nil, errProviderIdentity
+			return false
 		}
 	}
+	_, err := hex.Decode(dst, encoded)
+	return err == nil
+}
+
+func decodeProviderIdentity(encoded []byte, pin [32]byte) (crypto.PrivKey, error) {
 	var seed [ed25519.SeedSize]byte
 	defer clear(seed[:])
-	if _, err := hex.Decode(seed[:], encoded); err != nil {
+	if !decodeKeyHex(seed[:], encoded) {
 		return nil, errProviderIdentity
 	}
 	private := ed25519.NewKeyFromSeed(seed[:])

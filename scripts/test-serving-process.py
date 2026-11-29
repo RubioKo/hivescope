@@ -188,4 +188,13 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1] == "--keyring-exec":
+        # This mode runs one offline enrollment phase under a disposable
+        # session. The observer supplies the keyring passphrase on stdin.
+        password = sys.stdin.buffer.readline().rstrip(b"\n")
+        if not password:
+            raise RuntimeError("missing disposable keyring passphrase")
+        with unlocked_keyring(password):
+            subprocess.run(sys.argv[2:], stdin=subprocess.DEVNULL, check=True)
+    else:
+        main()

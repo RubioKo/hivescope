@@ -15,8 +15,9 @@ package main
 typedef enum { VAULT_CHECK, VAULT_LOAD, VAULT_CREATE } VaultAction;
 typedef enum { VAULT_UNAVAILABLE, VAULT_OK, VAULT_WRITE_UNCERTAIN } VaultResult;
 
-static VaultResult access_provider_vault(const gchar *pin, unsigned char *seed_hex,
-                                         VaultAction action, GCancellable *cancel) {
+static VaultResult access_vault(const gchar *attribute, const gchar *selector, const gchar *label,
+                                unsigned char *encoded, gsize length, VaultAction action,
+                                GCancellable *cancel) {
 	// Each lookup creates fresh proxies. The command has no GLib main loop
 	// to refresh cached lock state between a handshake and its next poll.
 	GMainContext *context = g_main_context_new();
@@ -40,7 +41,7 @@ static VaultResult access_provider_vault(const gchar *pin, unsigned char *seed_h
 
 	attributes = g_hash_table_new(g_str_hash, g_str_equal);
 	g_hash_table_insert(attributes, "application", "hivescope");
-	g_hash_table_insert(attributes, "provider", (gpointer)pin);
+	g_hash_table_insert(attributes, (gpointer)attribute, (gpointer)selector);
 	// SEARCH_ALL includes locked matches. Never request UNLOCK or load
 	// secrets as part of a search. Only one enrolled item may match.
 	items = secret_collection_search_sync(login, NULL, attributes, SECRET_SEARCH_ALL, cancel, &search_error);
@@ -49,11 +50,11 @@ static VaultResult access_provider_vault(const gchar *pin, unsigned char *seed_h
 	if (action == VAULT_CREATE) {
 		if (items != NULL || g_cancellable_is_cancelled(cancel))
 			goto out;
-		value = secret_value_new((const gchar *)seed_hex, 64, "text/plain");
+		value = secret_value_new((const gchar *)encoded, length, "text/plain");
 		// GNOME's CreateItem rejects a locked collection. Never request
 		// replacement: a concurrent matching item must retain its value.
 		SecretItem *created = secret_item_create_sync(login, NULL, attributes,
-			"HiveScope provider identity", value, SECRET_ITEM_CREATE_NONE, cancel, NULL);
+			label, value, SECRET_ITEM_CREATE_NONE, cancel, NULL);
 		result = created != NULL ? VAULT_OK : VAULT_WRITE_UNCERTAIN;
 		g_clear_object(&created);
 		goto out;
@@ -70,8 +71,8 @@ static VaultResult access_provider_vault(const gchar *pin, unsigned char *seed_h
 	if (value != NULL) {
 		gsize size = 0;
 		const gchar *data = secret_value_get(value, &size);
-		if (data != NULL && size == 64) {
-			memcpy(seed_hex, data, size);
+		if (data != NULL && size == length) {
+			memcpy(encoded, data, size);
 			result = VAULT_OK;
 		}
 	}
@@ -105,7 +106,6 @@ out:
 import "C"
 
 import (
-	"bytes"
 	"context"
 	"crypto/ed25519"
 	"encoding/hex"
@@ -116,55 +116,70 @@ import (
 	"github.com/libp2p/go-libp2p/core/crypto"
 )
 
+const (
+	vaultCheck  = C.VAULT_CHECK
+	vaultLoad   = C.VAULT_LOAD
+	vaultCreate = C.VAULT_CREATE
+)
+
+// Only the lookup attribute and its public value identify an item. The
+// generic label helps the user recognize it without exposing file names.
+type keyringItem struct {
+	attribute, selector, label string
+	unavailable                error
+}
+
+func providerKeyringItem(pin [32]byte) keyringItem {
+	return keyringItem{"provider", hex.EncodeToString(pin[:]), "HiveScope provider identity", errProviderIdentity}
+}
+
 func loadProviderIdentity(ctx context.Context, pin [32]byte) (crypto.PrivKey, error) {
 	var encoded [2 * ed25519.SeedSize]byte
 	defer clear(encoded[:])
-	if err := accessProviderVault(ctx, pin, (*C.uchar)(&encoded[0]), C.VAULT_LOAD); err != nil {
+	if err := accessVault(ctx, providerKeyringItem(pin), encoded[:], vaultLoad); err != nil {
 		return nil, err
 	}
 	return decodeProviderIdentity(encoded[:], pin)
 }
 
 func checkProviderVault(ctx context.Context, pin [32]byte) error {
-	return accessProviderVault(ctx, pin, nil, C.VAULT_CHECK)
+	return accessVault(ctx, providerKeyringItem(pin), nil, vaultCheck)
 }
 
-var errProviderIdentityWriteUncertain = errors.New("could not confirm the provider identity in the keyring")
+var errVaultWriteUncertain = errors.New("could not confirm the keyring write")
 
 // The caller owns seed. Once creation has been attempted it must retain the
 // matching public enrollment even if the write or its read-back loses a reply.
 func storeNewProviderIdentity(ctx context.Context, pin [32]byte, seed []byte) error {
-	if len(seed) != ed25519.SeedSize {
-		return errProviderIdentity
-	}
-	private := ed25519.NewKeyFromSeed(seed)
-	matches := bytes.Equal(private[ed25519.SeedSize:], pin[:])
-	clear(private)
-	if !matches {
+	if !seedMatchesKey(seed, pin) {
 		return errProviderIdentity
 	}
 	var encoded [2 * ed25519.SeedSize]byte
 	defer clear(encoded[:])
 	hex.Encode(encoded[:], seed)
-	if err := accessProviderVault(ctx, pin, (*C.uchar)(&encoded[0]), C.VAULT_CREATE); err != nil {
+	if err := accessVault(ctx, providerKeyringItem(pin), encoded[:], vaultCreate); err != nil {
 		return err
 	}
 	key, err := loadProviderIdentity(ctx, pin)
 	if err != nil {
-		return errProviderIdentityWriteUncertain
+		return errVaultWriteUncertain
 	}
 	clearProviderIdentity(key)
 	return nil
 }
 
-func accessProviderVault(ctx context.Context, pin [32]byte, encoded *C.uchar, action C.VaultAction) error {
+func accessVault(ctx context.Context, item keyringItem, encoded []byte, action C.VaultAction) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	cPin := C.CString(hex.EncodeToString(pin[:]))
-	defer C.free(unsafe.Pointer(cPin))
+	attribute := C.CString(item.attribute)
+	defer C.free(unsafe.Pointer(attribute))
+	selector := C.CString(item.selector)
+	defer C.free(unsafe.Pointer(selector))
+	label := C.CString(item.label)
+	defer C.free(unsafe.Pointer(label))
 	cancellable := C.g_cancellable_new()
 	defer C.g_object_unref(C.gpointer(unsafe.Pointer(cancellable)))
 	done := make(chan struct{})
@@ -177,9 +192,9 @@ func accessProviderVault(ctx context.Context, pin [32]byte, encoded *C.uchar, ac
 			<-done
 		}
 	}()
-	result := C.access_provider_vault(cPin, encoded, action, cancellable)
+	result := C.access_vault(attribute, selector, label, (*C.uchar)(unsafe.SliceData(encoded)), C.gsize(len(encoded)), action, cancellable)
 	if result == C.VAULT_WRITE_UNCERTAIN {
-		return errProviderIdentityWriteUncertain
+		return errVaultWriteUncertain
 	}
 	if result == C.VAULT_OK && action == C.VAULT_CREATE {
 		// A concurrent cancellation cannot turn an acknowledged write into
@@ -190,7 +205,7 @@ func accessProviderVault(ctx context.Context, pin [32]byte, encoded *C.uchar, ac
 		return err
 	}
 	if result != C.VAULT_OK {
-		return errProviderIdentity
+		return item.unavailable
 	}
 	return nil
 }

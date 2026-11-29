@@ -1,4 +1,4 @@
-<!-- docs-pair: roadmap; revision: 10 -->
+<!-- docs-pair: roadmap; revision: 11 -->
 
 [English](../en/roadmap.md) | [Español](roadmap.md) | [Índice](README.md)
 
@@ -27,9 +27,12 @@ Empezar con una CLI de escritorio, un archivo sintético, un proveedor de
 almacenamiento en una LAN y un dispositivo de reemplazo con un perfil limpio.
 El diseño especifica el protocolo de red, los límites de recursos, las claves
 y los nonces, el paquete de recuperación y la persistencia de la revocación.
-`hivescope init-provider` da de alta un almacén Linux vacío y guarda la clave
-del proveedor en su llavero de inicio de sesión. `hivescope serve` reabre ese
-almacén. Cuando existe una copia con un permiso vigente, `hivescope recover`
+`hivescope init-owner` genera los términos públicos del acuerdo en el equipo
+Linux del propietario. `hivescope init-provider` da de alta un almacén Linux vacío
+y guarda la clave del proveedor en su llavero de inicio de sesión. El propietario
+confirma el acuerdo con `hivescope confirm-owner` usando los términos originales
+y la huella del proveedor obtenida por un canal independiente. `hivescope serve`
+reabre ese almacén. Cuando existe una copia con un permiso vigente, `hivescope recover`
 obtiene y verifica el archivo en el equipo de reemplazo. Los ensayos de red
 local se ejecutan sobre un mismo núcleo Linux e incluyen el reinicio del
 proveedor tras la revocación. Quedan pendientes el comando para hacer una copia
