@@ -10,7 +10,9 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/netip"
@@ -169,11 +171,30 @@ func runIsolatedOwner(t *testing.T, passphrase string) {
 	}
 }
 
-func runIsolatedRevokingOwner(t *testing.T) {
+func runIsolatedRevokingOwner(t *testing.T, role string) {
 	t.Helper()
 	var owner ownerEnrollment
 	readIsolatedEnrollment(t, &owner)
-	record, err := owner.Agreement.SignRevocation(isolatedGrantGeneration+1, owner.AuthoritySeed)
+	generation := uint64(isolatedGrantGeneration + 1)
+	if role != "revoking-owner" {
+		// The observer copies this public record once, over the offline channel.
+		// All other agreement fields and the private authority are the owner's.
+		var profile struct {
+			ProviderKey string `json:"provider_key"`
+		}
+		if err := json.NewDecoder(os.Stdin).Decode(&profile); err != nil {
+			t.Fatal("missing public enrollment for the new provider")
+		}
+		pin, err := hex.DecodeString(profile.ProviderKey)
+		if err != nil || len(pin) != ed25519.PublicKeySize || bytes.Equal(pin, owner.Agreement.ProviderKey[:]) {
+			t.Fatal("expected a freshly enrolled provider public key")
+		}
+		owner.Agreement.ProviderKey = [32]byte(pin)
+		if role == "stale-grant-owner" {
+			generation--
+		}
+	}
+	record, err := owner.Agreement.SignRevocation(generation, owner.AuthoritySeed)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,6 +202,12 @@ func runIsolatedRevokingOwner(t *testing.T) {
 	defer cancel()
 	endpoint := netip.MustParseAddrPort(isolatedRecoveryAddress)
 	ack, err := lan.SubmitGrantUpdate(ctx, endpoint, owner.Agreement.ProviderKey, testPeerIdentity(t, owner.UploaderSeed), record)
+	if role == "stale-grant-owner" {
+		if !errors.Is(err, lan.ErrGrantConflict) || ack != [32]byte{} {
+			t.Fatalf("reopened provider did not reject the older signed generation: %v", err)
+		}
+		return
+	}
 	if err != nil {
 		t.Fatalf("confirm revocation: %v", err)
 	}

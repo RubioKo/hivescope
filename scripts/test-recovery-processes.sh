@@ -185,10 +185,20 @@ run_case() {
       as_identity "$replacement_uid" "$replacement_uid" "$replacement" python3 -I \
         "$work/test-recovery-terminal.py" "$work/hivescope" revoked <"$observer/passphrase" 3>&-
       printf 'lock\n' >&3
+      wait_for_line "$provider_pid" 'Initialized provider ready.' "$log"
+      # Pin the new public identity once, before the owner's first request.
+      as_identity "$provider_uid" "$provider_uid" "$session" cat initialized/provider.json \
+        >"$observer/initialized.json" 3>&-
+      role initialized-owner "$owner_uid" "$owner_uid" "$owner" <"$observer/initialized.json" 3>&-
+      printf 'vault-restart\n' >&3
+      wait_for_line "$provider_pid" 'Initialized provider restarted.' "$log"
+      role stale-grant-owner "$owner_uid" "$owner_uid" "$owner" <"$observer/initialized.json" 3>&-
+      printf 'finish\n' >&3
     } 3>"$observer/serve.input"
     finish_provider "$log"
     compare_restored "$replacement_uid" "$replacement" "$observer/reference.bin" 'selected file.bin'
     printf 'Serve and recover CLI passed: two virtual LAN hosts, %d bytes verified; revoked read denied after restart; locked vault closed the provider.\n' "$bytes"
+    printf 'Init-provider CLI passed: same pinned identity, store inode and signed grant state after provider and keyring process restarts.\n'
     return
   fi
   start_provider reopened-provider "$provider_uid" "$provider" "$observer/recovery.log"

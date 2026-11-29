@@ -24,20 +24,25 @@ import (
 const usage = "Usage: hivescope recover --package FILE --destination NEW_FILE\n" +
 	"Choose a new file in a private local directory. Enter the package passphrase at the terminal prompt."
 
+const allUsage = initUsage + "\n\n" + serveUsage + "\n\n" + usage
+
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 
 func run(args []string, out, diagnostics io.Writer) int {
 	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
-		fmt.Fprintln(out, usage+"\n\n"+serveUsage)
+		fmt.Fprintln(out, allUsage)
 		return 0
 	}
 	if len(args) > 0 && args[0] == "serve" {
 		return runServe(args[1:], out, diagnostics)
 	}
+	if len(args) > 0 && args[0] == "init-provider" {
+		return runInitProvider(args[1:], out, diagnostics)
+	}
 	if len(args) == 0 || args[0] != "recover" {
-		fmt.Fprintln(diagnostics, usage+"\n\n"+serveUsage)
+		fmt.Fprintln(diagnostics, allUsage)
 		return 2
 	}
 	flags := flag.NewFlagSet("recover", flag.ContinueOnError)

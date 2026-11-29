@@ -37,8 +37,8 @@ func TestIsolatedRecoveryRole(t *testing.T) {
 		provisionIsolatedPeers(t, "owner", "provider")
 	case "owner":
 		runIsolatedOwner(t, string(isolatedPassphrase(t, bufio.NewReader(os.Stdin))))
-	case "revoking-owner":
-		runIsolatedRevokingOwner(t)
+	case "revoking-owner", "initialized-owner", "stale-grant-owner":
+		runIsolatedRevokingOwner(t, role)
 	case "provider", "reopened-provider", "revoked-provider":
 		runIsolatedProvider(t, role)
 	case "replacement":

@@ -1,4 +1,4 @@
-<!-- docs-pair: roadmap; revision: 9 -->
+<!-- docs-pair: roadmap; revision: 10 -->
 
 [English](roadmap.md) | [Español](../es/roadmap.md) | [Index](README.md)
 
@@ -23,12 +23,14 @@ design and observable pass criteria. [Offer my computer](resource-offers.md) · 
 
 Start with a desktop CLI, one synthetic file, one storage provider on a LAN and
 a clean replacement device. The design specifies the wire protocol, resource
-limits, keys and nonces, recovery package and durable revocation. A prepared
-Linux provider runs `hivescope serve`. On the replacement computer,
-`hivescope recover` fetches and verifies the file. Automated trials use
-separate network namespaces on one Linux kernel and exercise a provider restart
-after revocation. Public provisioning and a trial with separate physical
-computers are pending. [Trial procedure and acceptance record](readiness.md)
+limits, keys and nonces, recovery package and durable revocation.
+`hivescope init-provider` enrolls an empty Linux store and saves the provider's
+identity in its login keyring. `hivescope serve` reopens that store. Once a
+snapshot and its grant exist, `hivescope recover` fetches and verifies the
+file on the replacement computer. Automated LAN trials run on one Linux
+kernel and exercise a restart after revocation. The command to back up a
+user's file and a trial on separate physical computers are pending.
+[Trial procedure and acceptance record](readiness.md)
 
 **Acceptance.** Turn off the original device. Using the saved recovery package,
 its password and a reachable provider, recover the file byte for byte. Revoke

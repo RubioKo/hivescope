@@ -1,4 +1,4 @@
-<!-- docs-pair: readiness; revision: 26 -->
+<!-- docs-pair: readiness; revision: 27 -->
 
 [English](../en/readiness.md) | [Español](readiness.md) | [Índice](README.md)
 
@@ -29,25 +29,62 @@ reemplazo conserva la copia recuperada y recibe cero bytes tanto del catálogo
 como del objeto en las nuevas lecturas. Recuperar el archivo en otra
 computadora física sigue siendo parte del ensayo en red local.
 
-## Iniciar el proveedor ya preparado
-
-En la primera computadora, usa la cuenta de Linux a la que pertenece la copia
-preparada. Debe tener un almacén SQLite existente con el catálogo y el objeto
-ya confirmados, los datos públicos del acuerdo y la identidad del proveedor en
-su llavero de escritorio. El ensayo virtual prepara estos elementos con datos
-sintéticos. Sigue pendiente un comando público para dar de alta un proveedor o
-guardar por primera vez un archivo del usuario.
+## Dar de alta un proveedor Linux
 
 Compila desde la raíz del repositorio con Go 1.26 o posterior, cgo, un
 compilador de C, `pkg-config` y los archivos de desarrollo de SQLite 3 y
-libsecret. Desbloquea el llavero de inicio de sesión de GNOME en la misma
-sesión de escritorio. Indica el directorio del perfil y la dirección IPv4 y el
-puerto TCP de la red local que figuran en el paquete de recuperación. El
-ejemplo supone que esa dirección pertenece a esta computadora y que el equipo
-de reemplazo puede alcanzarla.
+libsecret. Usa la cuenta Linux que ejecutará el proveedor. En esa misma
+sesión de escritorio, desbloquea su llavero de inicio de sesión de GNOME
+protegido por contraseña.
 
 ```sh
 CGO_ENABLED=1 go build -mod=readonly -o hivescope ./cmd/hivescope
+```
+
+Obtén del dueño de la carpeta el archivo público del acuerdo por un canal de
+confianza fuera de la red. Compara las huellas de las claves de la autoridad
+y del dispositivo de subida con las que muestran sus equipos de origen. Usa
+la ruta directa a un archivo JSON regular de hasta 4.096 bytes que contenga
+exactamente estos siete campos.
+
+| Campos | Valores del acuerdo |
+| --- | --- |
+| `version` | Número JSON `1`. |
+| `authority_key`, `uploader_key` | Dos claves públicas Ed25519 distintas, cada una con 64 caracteres hexadecimales en minúsculas. |
+| `folder_id`, `agreement_id` | Los identificadores originales de 16 bytes, cada uno con 32 caracteres hexadecimales en minúsculas. |
+| `start`, `expiry` | Fechas acordadas en UTC, en formato RFC 3339 con sufijo `Z`. El vencimiento debe ser posterior al inicio. |
+
+Elige una ruta nueva para el perfil dentro de un directorio que te pertenezca
+y que solo tú puedas modificar. En este ejemplo se usa tu directorio personal.
+
+```sh
+./hivescope init-provider --profile "$HOME/hivescope-provider" --enrollment enrollment.json
+```
+
+Si el alta termina correctamente, verás `Provider initialized.` y la huella
+SHA-256 de los bytes de la clave pública. Entrega al dueño la clave
+`provider_key` de `provider.json` por el canal de confianza y comparen la huella.
+La clave privada del proveedor queda en el llavero. El almacén SQLite recién
+creado está vacío y carece de permisos de lectura. Sigue pendiente el comando
+para hacer la copia de seguridad de un archivo del usuario.
+[Alta y custodia de claves](identity-custody.md)
+
+HiveScope prepara el almacén en un directorio privado `.hivescope-init-*` junto
+a la ruta elegida. Publica el perfil completo en esa ruta tras confirmar la
+entrada en el llavero. Si el resultado es incierto, deja el directorio
+pendiente en su lugar y reintenta con las mismas rutas de perfil y de
+inscripción. HiveScope puede completar el alta si verifica el almacén y la
+clave originales. Si falla la verificación, el perfil queda fuera de línea.
+Usa `serve` para reabrir un perfil ya preparado.
+
+## Iniciar el proveedor ya preparado
+
+En cada arranque usa la misma cuenta Linux, el llavero desbloqueado y el mismo
+directorio de perfil. Indica la dirección IPv4 y el puerto TCP del proveedor
+en la red local. El equipo de reemplazo necesitará esa misma dirección y
+puerto en su paquete de recuperación.
+
+```sh
 ./hivescope serve --profile "$HOME/hivescope-provider" --listen 192.168.1.20:4001
 ```
 
@@ -431,6 +468,16 @@ bytes. Tras revocar el permiso y reiniciar el proveedor, una nueva recuperación
 debe fallar y la copia guardada debe seguir intacta. El script bloquea el
 llavero y comprueba que el proveedor se detenga y no pueda volver a arrancar
 mientras siga bloqueado. Queda por probar la red local con dos equipos físicos.
+
+El ensayo de alta ejecuta `init-provider` con el llavero bloqueado, lo
+desbloquea y reintenta en la misma ruta. Comprueba la huella de la clave
+pública y exige que falle un segundo intento de inicializar el perfil ya
+publicado. Un equipo remoto verifica esa clave y envía una revocación firmada
+de generación 8. El ensayo detiene `serve` y el proceso del llavero de GNOME
+y vuelve a iniciarlos con la misma cuenta. Deben coincidir los bytes del
+perfil y el dispositivo e inodo tanto del directorio del almacén como del
+índice SQLite. El equipo remoto debe autenticar al mismo proveedor y recibir
+un rechazo al presentar la generación 7.
 
 ### Guardar en el destino elegido
 

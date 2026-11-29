@@ -11,6 +11,8 @@
   from an enrolled LAN provider to a new local file using a hidden passphrase prompt.
 - Added `hivescope serve` for Linux providers to reopen a prepared store and
   make its committed snapshot available to an authorized replacement over the LAN.
+- Added `hivescope init-provider` to enroll an empty Linux store from the
+  owner's public agreement and save the provider's identity in the GNOME keyring.
 
 - Se definieron el diseño y la hoja de ruta de la red comunitaria P2P HiveScope.
 - Se añadieron documentación y reglas de contribución equivalentes en inglés y español.
@@ -22,3 +24,5 @@
   La contraseña se introduce en una terminal con el eco desactivado.
 - Se añadió `hivescope serve` para que un proveedor Linux pueda reabrir su
   almacén y entregar la copia guardada a un equipo autorizado en la red local.
+- Se añadió `hivescope init-provider` para dar de alta un almacén Linux vacío
+  con el acuerdo público del propietario y guardar la clave del proveedor en el llavero de GNOME.

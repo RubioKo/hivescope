@@ -23,12 +23,17 @@ var errProfile = errors.New("cannot read provider.json; check the enrollment, ow
 
 // This record is public enrollment data. Unknown, duplicate and missing fields
 // are errors so a misspelled binding or a second interpretation cannot win.
-func decodeProviderProfile(data []byte) (providerProfile, error) {
+// The owner's offline enrollment omits the provider key and store ID. Only
+// the provider generates those fields and adds them to its local record.
+func decodeEnrollment(data []byte, local bool) (providerProfile, error) {
 	var p providerProfile
 	fields := map[string][]byte{
-		"store_id": p.storeID[:], "provider_key": p.agreement.ProviderKey[:],
 		"authority_key": p.agreement.AuthorityKey[:], "uploader_key": p.uploader[:],
 		"folder_id": p.agreement.FolderID[:], "agreement_id": p.agreement.AgreementID[:],
+	}
+	if local {
+		fields["store_id"] = p.storeID[:]
+		fields["provider_key"] = p.agreement.ProviderKey[:]
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))
 	if t, err := dec.Token(); err != nil || t != json.Delim('{') {

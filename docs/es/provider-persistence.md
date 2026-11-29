@@ -1,4 +1,4 @@
-<!-- docs-pair: provider-persistence; revision: 7 -->
+<!-- docs-pair: provider-persistence; revision: 8 -->
 
 [English](../en/provider-persistence.md) | [Español](provider-persistence.md) | [Índice](README.md)
 
@@ -13,7 +13,8 @@ especifica qué guardar, cuándo confirmarlo y cómo comprobar ambos resultados.
 
 ## Almacenamiento de permisos en el prototipo Linux
 
-El operador configura un almacén privado con un permiso inicial firmado.
+`hivescope init-provider` crea un almacén privado sin permisos de lectura.
+El ensayo de revocación empieza cuando el dueño ya ha firmado un permiso inicial.
 Cuando cambia el permiso, el proveedor guarda el nuevo registro firmado en
 SQLite, reemplaza un archivo de comprobación separado que contiene su
 resumen y sincroniza el directorio. Tras reiniciar, contrasta esos registros

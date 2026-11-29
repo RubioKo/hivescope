@@ -13,3 +13,7 @@ import (
 func servePrepared(string, netip.AddrPort, io.Writer) error {
 	return errors.New("serving a prepared store requires a Linux build with cgo, SQLite and libsecret")
 }
+
+func initProvider(string, string) ([32]byte, error) {
+	return [32]byte{}, errors.New("preparing a provider requires a Linux build with cgo, SQLite and libsecret")
+}

@@ -1,4 +1,4 @@
-<!-- docs-pair: identity-custody; revision: 2 -->
+<!-- docs-pair: identity-custody; revision: 3 -->
 
 [English](identity-custody.md) | [Español](../es/identity-custody.md) | [Index](README.md)
 
@@ -113,6 +113,24 @@ arguments, environment variables, crash reports and logs. A process that already
 controls an unlocked owner account is outside the trial's protection.
 
 ### Identity for the foreground Linux provider
+
+`hivescope init-provider --profile NEW_DIRECTORY --enrollment FILE` enrolls
+one empty store. The operator obtains the public authority and uploader keys,
+folder and agreement IDs, and agreed UTC start and expiry through the trusted
+offline exchange above. The provider generates its own Ed25519 identity and a
+random 32-byte store ID locally. After enrollment, compare the SHA-256
+fingerprint printed by the command with the one the owner obtains from the
+public provider key in `provider.json`.
+
+The command prepares the SQLite store and its public enrollment record in a
+private sibling directory named `.hivescope-init-*` before requesting a new
+item in the unlocked login keyring. It verifies the stored key and renames
+the directory into place without replacing an existing profile. The new
+agreement starts empty with zero read grants. If the keyring write or final
+publication is interrupted, keep the staging directory or the published profile.
+A retry with the same enrollment can finish a pending profile only after
+verifying its original key and store. Existing ready profiles are reopened
+with `serve`. An incomplete profile that cannot be verified stays offline.
 
 For the first `serve` command the operator selects an existing private profile,
 an explicit local IPv4 address and a port. A public enrollment record identifies

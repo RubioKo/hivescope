@@ -2,6 +2,7 @@
 """Run the provider executable inside the synthetic provider's private D-Bus session."""
 
 from contextlib import contextmanager
+import hashlib
 import json
 from pathlib import Path
 import secrets
@@ -98,21 +99,92 @@ def exercise(command):
     require_identity_refusal(command, "locked")
 
 
-def main():
+@contextmanager
+def unlocked_keyring(password):
     with managed(
         ["gnome-keyring-daemon", "--foreground", "--unlock", "--components=secrets"],
         stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
     ) as keyring:
-        keyring.stdin.write(secrets.token_hex(32).encode("ascii"))
+        keyring.stdin.write(password)
         keyring.stdin.close()
         subprocess.run(
             ["gdbus", "wait", "--session", "--timeout", "10", "org.freedesktop.secrets"],
             stdin=subprocess.DEVNULL, check=True, timeout=12,
         )
-        directory = Path(sys.argv[2])
-        command = [sys.argv[1], "serve", "--profile", str(directory), "--listen", "192.0.2.2:4001"]
+        yield
+
+
+def store_identity(profile):
+    files = (profile / "store", profile / "store" / "grants.sqlite")
+    return [(s.st_dev, s.st_ino) for s in (path.stat() for path in files)]
+
+
+def identity_count():
+    # SearchItems returns only object paths. The observer never reads a seed.
+    entries = subprocess.run(
+        ["gdbus", "call", "--session", "--dest", "org.freedesktop.secrets",
+         "--object-path", LOGIN, "--method", "org.freedesktop.Secret.Collection.SearchItems",
+         "{'application': 'hivescope'}"], capture_output=True, check=True, timeout=5,
+    )
+    return entries.stdout.count(("'" + LOGIN + "/").encode("ascii"))
+
+
+def serve_initialized(command, ready, advance):
+    with managed(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE) as child:
+        wait_for_ready(child, ready)
+        wait_for_observer(advance)
+        child.terminate()
+        if child.wait(timeout=10) != 0:
+            raise RuntimeError("the initialized provider did not stop cleanly")
+
+
+def main():
+    password = secrets.token_hex(32).encode("ascii")
+    directory = Path(sys.argv[2])
+    fresh = Path.cwd() / "initialized"
+    source = Path.cwd() / "public-enrollment.json"
+    init = [sys.argv[1], "init-provider", "--profile", str(fresh), "--enrollment", str(source)]
+    address = ["--listen", "192.0.2.2:4001"]
+    command = [sys.argv[1], "serve", "--profile", str(directory), *address]
+    new_command = [sys.argv[1], "serve", "--profile", str(fresh), *address]
+    with unlocked_keyring(password):
         prepare_profile(directory, command)
         exercise(command)
+        # exercise() leaves the login keyring locked. The new agreement contains
+        # only the owner's public enrollment, with neither provider key nor seed.
+        public = json.loads((directory / "provider.json").read_bytes())
+        terms = {k: v for k, v in public.items() if k not in {"provider_key", "store_id"}}
+        source.write_text(json.dumps(terms), encoding="utf-8")
+        locked = subprocess.run(init, stdin=subprocess.DEVNULL, capture_output=True, timeout=10)
+        if locked.returncode == 0 or fresh.exists():
+            raise RuntimeError("initialization with a locked keyring published a profile")
+
+    with unlocked_keyring(password):
+        if identity_count() != 1:
+            raise RuntimeError("the disposable keyring must contain only the original recovery provider")
+        created = subprocess.run(init, stdin=subprocess.DEVNULL, capture_output=True, timeout=10)
+        if created.returncode != 0:
+            raise RuntimeError("could not initialize a provider with the unlocked keyring")
+        profile = (fresh / "provider.json").read_bytes()
+        binding = json.loads(profile)
+        if (set(binding) != set(public) or any(binding[k] != v for k, v in terms.items())
+                or binding["store_id"] == public["store_id"] or binding["provider_key"] == public["provider_key"]):
+            raise RuntimeError("initialization did not bind fresh provider identifiers to the supplied enrollment")
+        fingerprint = hashlib.sha256(bytes.fromhex(binding["provider_key"])).hexdigest().encode("ascii")
+        if created.stdout.splitlines() != [b"Provider initialized.", b"Provider key SHA-256: " + fingerprint]:
+            raise RuntimeError("initialization did not report the enrolled public key fingerprint")
+        original = store_identity(fresh)
+        duplicate = subprocess.run(init, stdin=subprocess.DEVNULL, capture_output=True, timeout=10)
+        if duplicate.returncode == 0 or identity_count() != 2:
+            raise RuntimeError("repeat initialization accepted the profile or changed its enrolled identities")
+        serve_initialized(new_command, "Initialized provider ready.", "vault-restart")
+
+    # A newly launched daemon must unlock the same persistent login collection.
+    # The owner pins the first public key and checks the first signed grant on the LAN.
+    with unlocked_keyring(password):
+        serve_initialized(new_command, "Initialized provider restarted.", "finish")
+        if store_identity(fresh) != original or (fresh / "provider.json").read_bytes() != profile:
+            raise RuntimeError("reopening the initialized provider replaced its store or enrollment")
 
 
 if __name__ == "__main__":
