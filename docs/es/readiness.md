@@ -1,4 +1,4 @@
-<!-- docs-pair: readiness; revision: 32 -->
+<!-- docs-pair: readiness; revision: 33 -->
 
 [English](../en/readiness.md) | [Español](readiness.md) | [Índice](README.md)
 
@@ -246,37 +246,54 @@ restaurada permite firmar una revocación. Para recuperar el contenido de un
 archivo hace falta el paquete de lectura independiente. Mantén un único perfil
 activo para emitir cambios administrativos.
 
-Para revocar, consigue dos registros binarios del acuerdo confirmado.
-El propietario aporta el permiso firmado más reciente, incluso si aún espera
-su confirmación.
-El operador de confianza del proveedor aporta el último registro firmado de su
-almacén. En el ensayo sintético, el archivo del propietario contiene los 198
-bytes exactos del permiso firmado. El operador detiene al proveedor. Si no hay una
-revocación pendiente, abre `store/grants.sqlite` en modo de solo lectura,
-extrae el campo binario `record`
-de la fila `id=1` de la tabla `enrollment` y entrega únicamente esos bytes.
-Si una interrupción dejó `store/grant.pending`, la fila de SQLite aún puede
-contener el permiso anterior. El operador debe abrir el almacén con los
-datos de su alta original y entregar el registro firmado que devuelve
-`Store.PendingRevocation()`. Si se produce un error, debe reconciliar el
-almacén antes de continuar. Un punto de control o un resumen por sí solos
-carecen de la firma. Si el propietario solo ha emitido el permiso inicial con
-`grant-read`, su último registro es `first-read.grant`. Para exportar el
-registro del proveedor aún se necesitan herramientas ajenas a la CLI de usuario.
-[Extracción del registro en el ensayo](../../scripts/test-authority-process.py)
+### Exportar el registro firmado del proveedor en Linux
 
-Inicia al proveedor del acuerdo. Guarda los dos registros en los archivos
-indicados y, desde el perfil restaurado, utiliza la dirección del proveedor en la LAN.
+Detén `serve` y espera a que termine. Desde la cuenta del proveedor, indica
+el perfil usado en el alta y un nombre de archivo nuevo en un directorio
+privado fuera de `store/`. El comando necesita acceso exclusivo al almacén.
+Se ejecuta localmente y puede verificar la firma de la autoridad de la carpeta
+sin desbloquear el llavero de inicio de sesión.
+
+```sh
+mkdir -m 700 "$HOME/hivescope-grant-export"
+./hivescope export-grant --profile "$HOME/hivescope-provider" \
+  --output "$HOME/hivescope-grant-export/provider.grant"
+```
+
+El archivo contiene los 198 bytes exactos del registro firmado. Si el destino
+ya existe, se conserva. Elige un nombre nuevo para otra exportación.
+
+- `Provider grant exported.` indica que el almacén verificó el registro
+  asentado. Puede corresponder a un permiso o a una revocación ya completada.
+  El acceso de lectura sigue sujeto a los plazos del acuerdo.
+- `Pending revocation exported.` indica que una interrupción dejó una
+  revocación firmada pendiente de completar. Se exportan sus bytes incluso
+  si SQLite conserva el permiso activo anterior. Las lecturas siguen
+  bloqueadas y la confirmación sigue pendiente.
+
+Entrega el archivo exportado a la cuenta de administración restaurada por un
+canal de confianza. Cuando termina el comando, libera el almacén. Inicia
+`serve` con el mismo perfil para que la cuenta de administración pueda enviar
+la revocación.
+
+### Enviar o reintentar la revocación
+
+El propietario aporta el permiso firmado más reciente, incluso si espera
+confirmación. Si solo ha emitido el primer permiso de lectura, el archivo
+es `first-read.grant`. Guárdalo en el equipo de administración como
+`owner.grant`, junto al `provider.grant` exportado por separado. Usa la
+dirección en la LAN del proveedor del acuerdo.
 
 ```sh
 ./hivescope revoke-access --profile "$HOME/hivescope-admin" --provider 192.168.1.20:4001 \
   --owner-grant owner.grant --provider-grant provider.grant
 ```
 
-`Revocation confirmed.` indica que el proveedor verificado confirmó el resumen
-de los bytes exactos de la revocación firmada. Si se perdió la respuesta,
-reintenta desde el mismo perfil con los mismos registros. El lector conserva
-las copias que ya había recuperado.
+`revoke-access` puede reenviar la revocación pendiente exacta con los registros
+firmados. `Revocation confirmed.` indica que el proveedor verificado confirmó
+el resumen de los bytes exactos de la revocación final. Si se perdió la
+respuesta, reintenta desde el mismo perfil con los mismos registros. El lector
+conserva las copias que ya había recuperado.
 [Diseño de la recuperación administrativa](identity-custody.md#recuperar-la-administración-desde-la-cli-de-linux)
 
 ## Iniciar el proveedor ya preparado
@@ -717,8 +734,15 @@ incorrecta o una carpeta distinta deben dejar intactos el perfil y el llavero.
 La cuenta restaurada debe revocar el permiso vigente y recibir la confirmación.
 Tras reiniciar al proveedor, el lector anterior debe recibir cero bytes del
 catálogo y del objeto. Los 4.194.305 bytes recuperados previamente deben seguir
-coincidiendo con el archivo de referencia. Estos son los criterios de aceptación
-del ensayo automatizado en la LAN virtual.
+coincidiendo con el archivo de referencia.
+
+El ensayo de la CLI en la LAN virtual interrumpe una revocación antes de la
+confirmación, mientras SQLite conserva el permiso activo anterior. Con el
+proveedor detenido, `export-grant` debe devolver los 198 bytes de la revocación
+pendiente, idénticos a los que la cuenta de administración guardó antes del
+envío. Esa cuenta usa el archivo exportado para reintentar. Tras la confirmación
+y el reinicio, las solicitudes independientes del catálogo y del objeto deben
+devolver `DENIED` y cero bytes de contenido cada una.
 [Prueba de la autoridad](../../scripts/test-authority-process.py) · [Ejecución de los procesos](../../scripts/test-recovery-processes.sh)
 
 ### Guardar en el destino elegido

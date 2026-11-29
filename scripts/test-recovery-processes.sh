@@ -147,6 +147,14 @@ keyring_command() {
     timeout -k 3s 60s dbus-run-session -- python3 -I "$work/test-serving-process.py" --keyring-exec "$@"
 }
 
+export_provider_grant() {
+  local provider_uid=$1 admin_uid=$2 root=$3 filename=$4 expected=$5
+  as_identity "$provider_uid" "$provider_uid" "$root/provider" "$work/hivescope-provider" \
+    export-grant --profile . --output "$filename" | grep -Fx "$expected"
+  as_identity "$provider_uid" "$provider_uid" "$root/provider" cat -- "$filename" |
+    as_identity "$admin_uid" "$admin_uid" "$root/admin" sh -c 'cat >"$1"' sh "$filename"
+}
+
 prepare_restored_authority() {
   local owner_uid=$1 provider_uid=$2 admin_uid=$3 root=$4
   local owner="$root/owner" provider="$root/provider" admin="$root/admin" observer="$root/observer"
@@ -155,7 +163,8 @@ prepare_restored_authority() {
   as_identity "$owner_uid" "$owner_uid" "$owner" mkdir -m 0700 runtime
   { od -An -v -N32 -tx1 /dev/urandom | tr -d ' \n'; echo; } >"$observer/admin-vault-password"
   { od -An -v -N32 -tx1 /dev/urandom | tr -d ' \n'; echo; } >"$observer/backup-passphrase"
-  as_identity "$provider_uid" "$provider_uid" "$provider" python3 -I "$trial" public-profile |
+  as_identity "$provider_uid" "$provider_uid" "$provider" sh -c 'python3 -I "$1" public-profile >provider.json' sh "$trial"
+  as_identity "$provider_uid" "$provider_uid" "$provider" cat provider.json |
     as_identity "$owner_uid" "$owner_uid" "$owner" sh -c 'cat >provider.json'
   { od -An -v -N32 -tx1 /dev/urandom | tr -d ' \n'; echo; cat "$observer/backup-passphrase"; } |
     keyring_command "$owner_uid" "$owner_uid" "$owner" python3 -I "$trial" export "$work/hivescope-provider"
@@ -166,17 +175,17 @@ prepare_restored_authority() {
     as_identity "$owner_uid" "$owner_uid" "$owner" cat -- "$name" |
       as_identity "$admin_uid" "$admin_uid" "$admin" sh -c 'cat >"$1"' sh "${name##*/}"
   done
-  as_identity "$provider_uid" "$provider_uid" "$provider" python3 -I "$trial" provider-grant |
-    as_identity "$admin_uid" "$admin_uid" "$admin" sh -c 'cat >provider.grant'
+  export_provider_grant "$provider_uid" "$admin_uid" "$root" provider.grant 'Provider grant exported.'
+  as_identity "$admin_uid" "$admin_uid" "$admin" cmp owner.grant provider.grant
   cat "$observer/admin-vault-password" "$observer/backup-passphrase" |
     keyring_command "$admin_uid" "$admin_uid" "$admin" python3 -I "$trial" restore "$work/hivescope-provider"
 }
 
 revoke_restored_authority() {
-  local uid=$1 root=$2
+  local uid=$1 root=$2 provider_record=$3
   keyring_command "$uid" "$uid" "$root/admin" "$work/hivescope-provider" revoke-access \
-    --profile restored --provider 192.0.2.2:4001 --owner-grant owner.grant --provider-grant provider.grant \
-    <"$root/observer/admin-vault-password" | grep -Fx 'Revocation confirmed.'
+    --profile restored --provider 192.0.2.2:4001 --owner-grant owner.grant --provider-grant "$provider_record" \
+    <"$root/observer/admin-vault-password"
 }
 
 run_case() {
@@ -257,7 +266,20 @@ run_case() {
         cat "$observer/passphrase" >&4
         wait_for_line "$replacement_pid" 'Trial CLI awaiting revocation.' "$trial_log"
         compare_trial_recovery "$replacement_uid" "$replacement" "$observer" "$bytes" 3>&- 4>&-
-        revoke_restored_authority "$admin_uid" "$root" 3>&- 4>&-
+        printf 'hold-grant\n' >&3
+        wait_for_line "$provider_pid" 'Active grant row held.' "$log"
+        if revoke_restored_authority "$admin_uid" "$root" provider.grant >"$observer/unconfirmed.log" 2>&1 3>&- 4>&-; then
+          echo 'Revocation unexpectedly confirmed while the grant update was blocked.' >&2
+          return 1
+        fi
+        grep -Fq 'revocation saved locally, provider confirmation pending:' "$observer/unconfirmed.log"
+        printf 'stop-pending\n' >&3
+        wait_for_line "$provider_pid" 'Provider stopped with old active row and pending intent.' "$log"
+        export_provider_grant "$provider_uid" "$admin_uid" "$root" pending.grant 'Pending revocation exported.' 3>&- 4>&-
+        as_identity "$admin_uid" "$admin_uid" "$root/admin" cmp restored/revocation.bin pending.grant
+        printf 'reopen-pending\n' >&3
+        wait_for_line "$provider_pid" 'Pending provider reopened.' "$log"
+        revoke_restored_authority "$admin_uid" "$root" pending.grant 3>&- 4>&- | grep -Fx 'Revocation confirmed.'
         printf 'restart\n' >&3
         wait_for_line "$provider_pid" 'Serve CLI restarted.' "$log"
         printf 'revoked\n' >&4
@@ -268,6 +290,7 @@ run_case() {
       fi
       replacement_pid=
       compare_trial_recovery "$replacement_uid" "$replacement" "$observer" "$bytes" 3>&-
+      echo 'Grant export CLI passed: old active SQLite row preserved, exact pending revocation exported and confirmed on retry.'
       printf 'Trial CLI passed on the virtual LAN: %d recovered bytes identical before and after restart; catalog and object each DENIED with 0 content bytes.\n' "$bytes"
 
       as_identity "$replacement_uid" "$replacement_uid" "$replacement" python3 -I \
@@ -303,7 +326,7 @@ run_case() {
     compare_restored "$replacement_uid" "$replacement" "$observer/reference.bin" 3>&-
 
     if [[ "$name" == multiblock ]]; then
-      revoke_restored_authority "$admin_uid" "$root" 3>&-
+      revoke_restored_authority "$admin_uid" "$root" provider.grant 3>&- | grep -Fx 'Revocation confirmed.'
     else
       role revoking-owner "$owner_uid" "$owner_uid" "$owner" </dev/null 3>&-
     fi

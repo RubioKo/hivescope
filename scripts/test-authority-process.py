@@ -7,7 +7,6 @@ import hashlib
 import json
 from pathlib import Path
 import runpy
-import sqlite3
 import subprocess
 import sys
 
@@ -133,21 +132,9 @@ def restore(binary):
         raise RuntimeError("expected one administrative identity and the original confirmed terms")
 
 
-def provider_grant():
-    # The trusted operator extracts the actual committed record while the
-    # provider is stopped. No owner file or provider private key is involved.
-    with sqlite3.connect("file:store/grants.sqlite?mode=ro", uri=True) as store:
-        record, = store.execute("SELECT record FROM enrollment WHERE id=1").fetchone()
-    if len(record) != 198 or record[100] != 1:
-        raise RuntimeError("expected a persisted active v1 grant")
-    sys.stdout.buffer.write(record)
-
-
 if __name__ == "__main__":
     phase = sys.argv[1]
     if phase == "public-profile":
         json.dump(serving["public_profile"](json.loads(Path("enrollment.json").read_bytes())), sys.stdout)
-    elif phase == "provider-grant":
-        provider_grant()
     else:
         {"export": export, "restore": restore}[phase](sys.argv[2])

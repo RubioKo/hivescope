@@ -1,4 +1,4 @@
-<!-- docs-pair: roadmap; revision: 14 -->
+<!-- docs-pair: roadmap; revision: 15 -->
 
 [English](../en/roadmap.md) | [Español](roadmap.md) | [Índice](README.md)
 
@@ -45,6 +45,8 @@ tras la revocación. Queda pendiente el ensayo con computadoras físicas distint
 
 Tras confirmar el acuerdo, `export-authority` y `restore-authority` permiten al
 propietario trasladar la autoridad administrativa a un perfil Linux nuevo.
+Con el proveedor detenido, `export-grant` obtiene su último registro firmado,
+incluida cualquier revocación pendiente.
 Con los registros firmados que conservaron ambas partes, `revoke-access` envía la
 revocación al proveedor cuya identidad se verificó. El ensayo automatizado prueba
 el acceso del lector anterior después de reiniciar al proveedor y compara, byte

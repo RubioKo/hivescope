@@ -1,4 +1,4 @@
-<!-- docs-pair: readiness; revision: 32 -->
+<!-- docs-pair: readiness; revision: 33 -->
 
 [English](readiness.md) | [Español](../es/readiness.md) | [Index](README.md)
 
@@ -229,34 +229,51 @@ before creating the profile. The restored key can sign a revocation. Recovering
 file contents still requires the separate read package. Keep only one profile
 actively issuing administrative changes.
 
-To revoke, obtain two binary records for the confirmed agreement. The owner
-supplies the latest signed grant, including a grant still awaiting its
-acknowledgment. The trusted provider operator
-supplies the latest signed record in its store. In the synthetic trial, the
-owner's file contains the exact 198 bytes of its signed grant. The operator stops
-the provider. With no pending revocation, the operator reads the `record` BLOB
-for `id=1` from the `enrollment` table in `store/grants.sqlite` using a
-read-only connection and transfers just those bytes. If an interruption left
-`store/grant.pending`, the SQLite row can still contain the previous grant.
-The operator must open the store with its original enrollment binding and
-supply the signed record returned by `Store.PendingRevocation()`. An error
-requires reconciling the store before continuing. A checkpoint or digest
-alone cannot supply the signature. For an owner who has issued only the initial
-grant through `grant-read`, the owner's latest record is `first-read.grant`.
-Exporting the provider's evidence still requires tooling outside the user CLI.
-[Provider-side extraction in the trial](../../scripts/test-authority-process.py)
+### Export the signed provider record on Linux
 
-Start the enrolled provider. Put the two records in the indicated files and
-use that provider's LAN endpoint from the restored profile.
+Stop `serve` and wait for it to exit. From the provider's account, use the
+enrolled profile and a new filename in a private directory outside `store/`.
+The command needs exclusive access to the store. It runs locally and can
+verify the folder authority's signature without unlocking the login keyring.
+
+```sh
+mkdir -m 700 "$HOME/hivescope-grant-export"
+./hivescope export-grant --profile "$HOME/hivescope-provider" \
+  --output "$HOME/hivescope-grant-export/provider.grant"
+```
+
+The file holds the exact 198 bytes of the signed record. An existing output
+file is preserved. Choose a new filename for a later export.
+
+- `Provider grant exported.` means the store verified its settled record.
+  That record can describe an active grant or a completed revocation. Read
+  access remains subject to the agreement's time limits.
+- `Pending revocation exported.` means an interruption left a signed
+  revocation to finish. The export uses those bytes even if SQLite still
+  contains the older active grant. Reads stay blocked and confirmation is
+  still pending.
+
+Transfer the exported file to the restored administrator through a trusted
+channel. The command releases the store when it exits. Start `serve` with the
+same profile so the administrator can submit the revocation.
+
+### Submit or retry the revocation
+
+The owner supplies the most recent signed grant, including one awaiting
+acknowledgment. For an owner who has issued only the first read grant, this
+file is `first-read.grant`. Place it on the administrator's computer as
+`owner.grant`, next to the independently exported `provider.grant`. Use the
+enrolled provider's LAN endpoint.
 
 ```sh
 ./hivescope revoke-access --profile "$HOME/hivescope-admin" --provider 192.168.1.20:4001 \
   --owner-grant owner.grant --provider-grant provider.grant
 ```
 
-`Revocation confirmed.` means the pinned provider acknowledged the digest
-of the exact signed revocation. If its reply was lost, retry from the same
-profile with the same records. The reader keeps any copy it already recovered.
+`revoke-access` can resend the exact pending revocation using the signed
+evidence. `Revocation confirmed.` means the pinned provider acknowledged the
+digest of the final signed revocation. If its reply was lost, retry from the
+same profile with the same records. The reader keeps any copy it already recovered.
 [Administrative recovery design](identity-custody.md#administrative-recovery-in-the-linux-cli)
 
 ## Start the prepared provider
@@ -667,8 +684,14 @@ agreement and both signed grant records. A wrong passphrase or different
 folder must leave its profile and keyring untouched. The restored account
 must revoke the existing grant, receive confirmation and leave the old reader
 with zero catalog and object bytes after the provider restarts. The previously
-recovered 4,194,305 bytes must still match the reference. These are the pass
-criteria for the automated virtual LAN case.
+recovered 4,194,305 bytes must still match the reference.
+
+The virtual LAN CLI case interrupts a revocation before acknowledgment while
+SQLite still holds the older active grant. With the provider stopped,
+`export-grant` must return the pending 198 bytes, equal to the revocation the
+administrator saved before sending. The administrator uses that export to
+retry. After confirmation and restart, independent catalog and object requests
+must each return `DENIED` and zero content bytes.
 [Authority trial](../../scripts/test-authority-process.py) · [Process orchestration](../../scripts/test-recovery-processes.sh)
 
 ### Save at a chosen destination

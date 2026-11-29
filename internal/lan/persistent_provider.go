@@ -92,37 +92,74 @@ func OpenPersistentReadProvider(dir string, storeID [32]byte, agreement CatalogA
 	return p, nil
 }
 
-// A pending intent can only disable access. The previous SQLite row never
-// becomes a live read grant while the authority's revocation awaits a retry.
-func (p *ReadProvider) restoreGrant(store grantPersistence) error {
+// A pending intent takes precedence over the SQLite row for both read
+// admission and administrative evidence. Never fall back on a validation error.
+func (a CatalogAgreement) storedGrant(store grantPersistence) (signedGrant, bool, error) {
 	raw, err := store.PendingRevocation()
 	if err != nil {
-		return err
+		return signedGrant{}, false, err
 	}
 	pending := raw != nil
 	if !pending {
 		raw, err = store.Record()
-		if err != nil {
-			return err
-		}
-		if len(raw) == 0 && p.upload != nil {
-			// A newly enrolled upload provider has no readers until the
-			// folder authority issues its first signed grant.
-			p.store = store
-			return nil
+		if err != nil || len(raw) == 0 {
+			return signedGrant{}, false, err
 		}
 	}
-	grant, err := p.agreement.verifyGrant(raw)
+	grant, err := a.verifyGrant(raw)
+	if err != nil {
+		return signedGrant{}, false, err
+	}
+	if pending && grant.record[100] != 2 {
+		return signedGrant{}, false, errors.New("pending grant is not a signed revocation")
+	}
+	return grant, pending, nil
+}
+
+func (p *ReadProvider) restoreGrant(store grantPersistence) error {
+	grant, pending, err := p.agreement.storedGrant(store)
 	if err != nil {
 		return err
 	}
-	if pending && grant.record[100] != 2 {
-		return errors.New("pending grant is not a signed revocation")
+	// An upload store starts without a reader until the authority issues a grant.
+	if grant.generation == 0 && p.upload == nil {
+		return errInvalidGrant
 	}
 	p.pendingRevocation = pending
 	p.store = store
 	p.record, p.generation, p.recovery = grant.record, grant.generation, grant.key
 	return nil
+}
+
+// WithProviderGrant holds the enrolled store's exclusive lock until publish
+// returns. It passes the exact authority-signed record and identifies an
+// interrupted revocation without applying it or reconciling unrelated uploads.
+func WithProviderGrant(dir string, storeID [32]byte, agreement CatalogAgreement, uploader [32]byte,
+	publish func(record []byte, pending bool) error) (err error) {
+	if publish == nil {
+		return errors.New("missing grant export callback")
+	}
+	binding, err := agreement.uploadStoreBinding(storeID, uploader)
+	if err != nil {
+		return err
+	}
+	store, err := grantstore.Open(dir, binding)
+	if err != nil {
+		return errors.New("cannot open the enrolled grant store; stop the provider and check its enrollment and grant state")
+	}
+	defer func() {
+		if closeErr := store.Close(); closeErr != nil {
+			err = errors.Join(err, errors.New("could not close the grant store cleanly"))
+		}
+	}()
+	grant, pending, err := agreement.storedGrant(store)
+	if err != nil {
+		return errors.New("cannot verify the provider's signed grant state; reconcile the store before exporting")
+	}
+	if grant.generation == 0 {
+		return errors.New("provider has no signed grant to export")
+	}
+	return publish(grant.record[:], pending)
 }
 
 // Close stops this instance from authorizing additional frames before it

@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Run the provider executable inside the synthetic provider's private D-Bus session."""
 
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 import hashlib
 import json
 from pathlib import Path
 import secrets
 import select
+import sqlite3
 import subprocess
 import sys
 
@@ -54,8 +55,8 @@ def prepare_profile(directory, command):
     enrollment = directory / "enrollment.json"
     fixture = json.loads(enrollment.read_bytes())
     public = public_profile(fixture)
-    with (directory / "provider.json").open("x", encoding="utf-8") as profile:
-        json.dump(public, profile)
+    if json.loads((directory / "provider.json").read_bytes()) != public:
+        raise RuntimeError("the served profile differs from the grant export profile")
     require_identity_refusal(command, "missing")
     try:
         subprocess.run(
@@ -79,10 +80,43 @@ def wait_for_ready(child, marker):
     print(marker, flush=True)
 
 
-def exercise(command):
+def exercise(command, directory):
     streams = {"stdin": subprocess.DEVNULL, "stdout": subprocess.PIPE}
+    db_uri = (directory / "store" / "grants.sqlite").resolve().as_uri() + "?mode=ro"
+    active = (directory / "provider.grant").read_bytes()
+    if len(active) != 198 or active[100] != 1:
+        raise RuntimeError("expected the exported signed active grant")
+    select_record = "SELECT record FROM enrollment WHERE id=1"
+
+    def check_pending_state():
+        # Inspect with a fresh connection after releasing the original read
+        # transaction. The database is evidence only, never the export source.
+        with closing(sqlite3.connect(db_uri, uri=True)) as reopened:
+            if (reopened.execute(select_record).fetchall() != [(active,)]
+                    or not (directory / "store" / "grant.pending").is_file()):
+                raise RuntimeError("expected the old SQLite row and a durable pending transition")
+
     with managed(command, **streams) as child:
         wait_for_ready(child, "Serve CLI ready.")
+        wait_for_observer("hold-grant")
+        # A SQLite reader in DELETE journal mode allows preflight checks and
+        # publishing the real revocation intent, but prevents its row commit.
+        with closing(sqlite3.connect(db_uri, uri=True)) as held:
+            held.execute("BEGIN")
+            if held.execute(select_record).fetchall() != [(active,)]:
+                raise RuntimeError("the provider did not start with the exported active grant")
+            print("Active grant row held.", flush=True)
+            wait_for_observer("stop-pending")
+        child.terminate()
+        if child.wait(timeout=10) != 0:
+            raise RuntimeError("the interrupted provider did not close")
+
+    check_pending_state()
+    print("Provider stopped with old active row and pending intent.", flush=True)
+    wait_for_observer("reopen-pending")
+    check_pending_state()  # Export itself must leave the transition outstanding.
+    with managed(command, **streams) as child:
+        wait_for_ready(child, "Pending provider reopened.")
         wait_for_observer("restart")
         child.terminate()
         if child.wait(timeout=10) != 0:
@@ -153,7 +187,7 @@ def main():
     new_command = [sys.argv[1], "serve", "--profile", str(fresh), *address]
     with unlocked_keyring(password):
         prepare_profile(directory, command)
-        exercise(command)
+        exercise(command, directory)
         # exercise() leaves the login keyring locked. The new agreement contains
         # only the owner's public enrollment, with neither provider key nor seed.
         public = json.loads((directory / "provider.json").read_bytes())
