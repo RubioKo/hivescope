@@ -38,7 +38,7 @@ func confirmOwnerAgreement(ctx context.Context, profilePath, providerRecordPath 
 		return errors.New("cannot open the owner's private profile")
 	}
 	defer dir.Close()
-	owner, err := readPrivateEnrollment(int(dir.Fd()), "enrollment.json", false)
+	owner, err := readPrivateEnrollment(int(dir.Fd()), "owner.json", false)
 	if err != nil {
 		return errors.New("cannot read the original enrollment in the owner's private profile")
 	}

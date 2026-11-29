@@ -22,21 +22,22 @@ def fingerprint(key):
 
 def request(binary):
     now = datetime.now(timezone.utc).replace(microsecond=0)
-    output = run(binary, "init-owner", "--profile", "owner", "--start", now.strftime("%Y-%m-%dT%H:%M:%SZ"),
-                 "--expiry", (now + timedelta(days=7)).strftime("%Y-%m-%dT%H:%M:%SZ"))
-    terms = json.loads(Path("owner/enrollment.json").read_bytes())
-    if set(terms) != {"version", "folder_id", "agreement_id", "authority_key", "uploader_key", "start", "expiry"}:
-        raise RuntimeError("the enrollment export must contain exactly the public agreement fields")
-    if (terms["authority_key"] == terms["uploader_key"] or output.splitlines() != [
-        "Owner initialized.", "Authority key SHA-256: " + fingerprint(terms["authority_key"]),
-        "Uploader key SHA-256: " + fingerprint(terms["uploader_key"]),
-    ] or Path("owner/confirmed.json").exists()):
-        raise RuntimeError("new owner profile or public key fingerprints differ from the pending enrollment")
+    for profile in ("owner", "other-owner"):
+        output = run(binary, "init-owner", "--profile", profile, "--start", now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                     "--expiry", (now + timedelta(days=7)).strftime("%Y-%m-%dT%H:%M:%SZ"))
+        terms = json.loads(Path(profile, "enrollment.json").read_bytes())
+        if set(terms) != {"version", "folder_id", "agreement_id", "authority_key", "uploader_key", "start", "expiry"}:
+            raise RuntimeError("the enrollment export must contain exactly the public agreement fields")
+        expected = ["Owner initialized.", "Authority key SHA-256: " + fingerprint(terms["authority_key"]),
+                    "Uploader key SHA-256: " + fingerprint(terms["uploader_key"])]
+        if (terms["authority_key"] == terms["uploader_key"] or output.splitlines() != expected
+                or Path(profile, "confirmed.json").exists()):
+            raise RuntimeError("new owner profile or public fingerprints differ from the pending enrollment")
 
 
 def offer(binary):
-    for name in ("first", "second"):
-        output = run(binary, "init-provider", "--profile", name, "--enrollment", "enrollment.json")
+    for name, owner in (("first", "owner"), ("second", "owner"), ("third", "other-owner")):
+        output = run(binary, "init-provider", "--profile", name, "--enrollment", owner + ".json")
         provider_key = json.loads(Path(name, "provider.json").read_bytes())["provider_key"]
         expected = "Provider key SHA-256: " + fingerprint(provider_key)
         if output.splitlines() != ["Provider initialized.", expected]:
@@ -47,9 +48,9 @@ def offer(binary):
 
 
 def confirm(binary):
-    first, second = Path("fingerprints").read_text(encoding="ascii").splitlines()
-    if first == second:
-        raise RuntimeError("expected two independent provider identities")
+    first, second, third = Path("fingerprints").read_text(encoding="ascii").splitlines()
+    if len({first, second, third}) != 3:
+        raise RuntimeError("expected independent provider identities")
     cmd = ("confirm-owner", "--profile", "owner")
     saved = Path("owner/confirmed.json")
     enrollment = Path("owner/enrollment.json")
@@ -65,16 +66,36 @@ def confirm(binary):
         if saved.exists() or enrollment.read_bytes() != original:
             raise RuntimeError("a mismatched provider or agreement changed the pending owner profile")
 
-    # Even two matching JSON copies cannot rewrite the original keyring terms.
+    # Even consistent edits to all disk records cannot rewrite the original keyring terms.
+    local_record = Path("owner/owner.json")
+    original_record = local_record.read_bytes()
     try:
         amended = dict(json.loads(original), expiry=changed["expiry"])
         enrollment.write_text(json.dumps(amended), encoding="utf-8")
+        local_record.write_text(json.dumps(dict(json.loads(original_record), expiry=changed["expiry"])), encoding="utf-8")
         run(binary, *cmd, "--provider", "changed.json", "--fingerprint", first, accepted=False)
         if saved.exists():
-            raise RuntimeError("changing both public records confirmed an unapproved agreement")
+            raise RuntimeError("changing all disk records confirmed an unapproved agreement")
+    finally:
+        local_record.write_bytes(original_record)
+        enrollment.write_bytes(original)
+
+    try:
+        # A different, genuine agreement also has valid keys in this keyring.
+        # Its export, reply and trusted fingerprint still belong to its own profile.
+        other = Path("other-owner/enrollment.json").read_bytes()
+        if json.loads(other)["agreement_id"] == json.loads(original)["agreement_id"]:
+            raise RuntimeError("expected two independent owner agreements")
+        enrollment.write_bytes(other)
+        run(binary, *cmd, "--provider", "third.json", "--fingerprint", third, accepted=False)
+        if saved.exists() or Path("other-owner/confirmed.json").exists():
+            raise RuntimeError("mixing two legitimate owner profiles confirmed an agreement")
     finally:
         enrollment.write_bytes(original)
 
+    run(binary, "confirm-owner", "--profile", "other-owner", "--provider", "third.json", "--fingerprint", third)
+    if json.loads(Path("other-owner/confirmed.json").read_bytes()) != json.loads(Path("third.json").read_bytes()):
+        raise RuntimeError("the second agreement should confirm in its own genuine profile")
     output = run(binary, *cmd, "--provider", "first.json", "--fingerprint", first)
     if output.splitlines() != ["Agreement confirmed."] or json.loads(saved.read_bytes()) != returned:
         raise RuntimeError("the command did not persist the verified provider and original terms")

@@ -47,6 +47,7 @@ in 2027. Replace both timestamps with your agreed term.
   --start 2027-01-01T00:00:00Z --expiry 2027-02-01T00:00:00Z
 ```
 
+Keep `owner.json` in the profile as your original record of the agreement.
 Send a copy of `$HOME/hivescope-owner/enrollment.json` to the provider over
 a trusted offline channel. Give the provider the full authority and uploader
 fingerprints displayed by the command so it can check the keys. The keyring

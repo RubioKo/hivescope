@@ -50,6 +50,7 @@ fechas por las de inicio y vencimiento acordadas con el proveedor en UTC.
   --start 2027-01-01T00:00:00Z --expiry 2027-02-01T00:00:00Z
 ```
 
+Conserva `owner.json` en el perfil como registro original del acuerdo.
 Entrega al proveedor una copia de `$HOME/hivescope-owner/enrollment.json`
 por un canal de confianza fuera de la red. Comunícale las huellas completas
 de autoridad y de subida que muestra el comando para que compruebe las claves.

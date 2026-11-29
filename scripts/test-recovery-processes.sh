@@ -246,7 +246,7 @@ enrollment_phase() {
 
 test_owner_enrollment() {
   local owner="$work/enrolling-owner" provider="$work/enrolling-provider"
-  local owner_uid owner_gid provider_uid provider_gid password
+  local owner_uid owner_gid provider_uid provider_gid password name
   owner_uid=$(id -u games)
   owner_gid=$(id -g games)
   provider_uid=$(id -u nobody)
@@ -256,12 +256,14 @@ test_owner_enrollment() {
   sudo -n install -d -m 0700 -o "$provider_uid" -g "$provider_gid" "$provider" "$provider/runtime"
   password=$(od -An -v -N32 -tx1 /dev/urandom | tr -d ' \n')
   enrollment_phase "$owner_uid" "$owner_gid" "$owner" request <<<"$password"
-  as_identity "$owner_uid" "$owner_gid" "$owner" cat owner/enrollment.json |
-    as_identity "$provider_uid" "$provider_gid" "$provider" sh -c 'cat >enrollment.json'
+  for name in owner other-owner; do
+    as_identity "$owner_uid" "$owner_gid" "$owner" cat "$name/enrollment.json" |
+      as_identity "$provider_uid" "$provider_gid" "$provider" sh -c 'cat >"$1"' sh "$name.json"
+  done
   { od -An -v -N32 -tx1 /dev/urandom | tr -d ' \n'; echo; } |
     peer_namespace="$provider_namespace" enrollment_phase "$provider_uid" "$provider_gid" "$provider" offer |
     as_identity "$owner_uid" "$owner_gid" "$owner" sh -c 'cat >fingerprints'
-  for name in first second; do
+  for name in first second third; do
     as_identity "$provider_uid" "$provider_gid" "$provider" cat "$name/provider.json" |
       as_identity "$owner_uid" "$owner_gid" "$owner" sh -c 'cat >"$1"' sh "$name.json"
   done

@@ -39,14 +39,23 @@ func initializeOwner(ctx context.Context, path string, start, expiry time.Time,
 		if p.agreement.AuthorityKey == p.uploader {
 			return p, errors.New("could not generate independent owner identities")
 		}
+		// Keep the owner's local record independent of the file carried to
+		// the provider, even when the user has multiple enrollments.
+		if err := writeStagedEnrollment(dir, "owner.json", p, false); err != nil {
+			return p, errors.New("could not persist the original owner agreement")
+		}
 		if err := writeStagedEnrollment(dir, "enrollment.json", p, false); err != nil {
 			return p, errors.New("could not persist the public owner enrollment")
 		}
 		return p, save(ctx, p, seeds[:])
 	}
 	resume := func(dir *os.File, _ string) (providerProfile, error) {
-		p, err := readPrivateEnrollment(int(dir.Fd()), "enrollment.json", false)
+		p, err := readPrivateEnrollment(int(dir.Fd()), "owner.json", false)
 		if err != nil {
+			return p, errInitPending
+		}
+		export, err := readPrivateEnrollment(int(dir.Fd()), "enrollment.json", false)
+		if err != nil || export != p {
 			return p, errInitPending
 		}
 		if !p.agreement.Start.Equal(start) || !p.agreement.Expiry.Equal(expiry) {

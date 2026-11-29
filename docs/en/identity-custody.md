@@ -118,7 +118,9 @@ controls an unlocked owner account is outside the trial's protection.
 computer, one for the folder authority and one for the uploading device. The
 owner selects the UTC term. The command generates random folder and agreement
 IDs and writes the seven public fields to `enrollment.json` in a new private
-profile. The unlocked GNOME login keyring holds both seeds in one entry, bound
+profile. A separate `owner.json` records the original agreement in that profile,
+so exchanging the wrong public file cannot select another owner's keys in the
+same login session. The unlocked GNOME login keyring holds both seeds in one entry, bound
 to the original public terms. Only share a copy of the public enrollment file.
 The agreement stays pending while the provider enrolls.
 

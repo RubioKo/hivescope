@@ -130,7 +130,9 @@ propietario, una para la autoridad de la carpeta y otra para el dispositivo
 que subirá los archivos. El propietario elige el periodo del acuerdo en UTC.
 El comando genera identificadores aleatorios para la carpeta y el acuerdo y
 escribe los siete campos públicos en `enrollment.json` dentro de un perfil
-privado nuevo. El llavero de inicio de GNOME desbloqueado guarda ambas semillas
+privado nuevo. En ese perfil, `owner.json` conserva el acuerdo original para
+que intercambiar un archivo público equivocado no seleccione las claves de otro
+acuerdo en la misma sesión. El llavero de inicio de GNOME desbloqueado guarda ambas semillas
 en una entrada vinculada a los términos originales. Comparte únicamente una
 copia del archivo público de inscripción. El acuerdo sigue pendiente mientras
 el proveedor se da de alta.

@@ -45,7 +45,7 @@ func TestConfirmOwnerRequiresTrustedFingerprintAndOriginalTerms(t *testing.T) {
 		t.Fatal(err)
 	}
 	owner := testOwnerTerms(t)
-	writeTestEnrollment(t, filepath.Join(dir, "enrollment.json"), owner, false)
+	writeTestEnrollment(t, filepath.Join(dir, "owner.json"), owner, false)
 	record := testReturnedRecord(t, owner)
 	pin := sha256.Sum256(record.agreement.ProviderKey[:])
 	changed := record
@@ -103,7 +103,7 @@ func TestConfirmOwnerRetriesPreserveFirstProviderAndStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	owner := testOwnerTerms(t)
-	writeTestEnrollment(t, filepath.Join(dir, "enrollment.json"), owner, false)
+	writeTestEnrollment(t, filepath.Join(dir, "owner.json"), owner, false)
 	provider := testReturnedRecord(t, owner)
 	pin := sha256.Sum256(provider.agreement.ProviderKey[:])
 	path := filepath.Join(t.TempDir(), "provider.json")
