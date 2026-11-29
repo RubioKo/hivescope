@@ -1,4 +1,4 @@
-<!-- docs-pair: readiness; revision: 23 -->
+<!-- docs-pair: readiness; revision: 24 -->
 
 [English](../en/readiness.md) | [Español](readiness.md) | [Índice](README.md)
 
@@ -24,8 +24,10 @@ firmado original, el cargo único y los bytes recuperados. El archivo vacío y e
 que supera el primer bloque de 4 MiB también pasan por la subida, la confirmación,
 la reapertura del proveedor y la recuperación en el destino elegido. Un ensayo
 en Linux repite ambos casos con usuarios distintos después de cerrar el proceso
-del propietario. Recuperar el archivo en otra computadora física sigue siendo
-parte del ensayo en red local.
+del propietario. Tras la revocación y el reinicio del proveedor, el mismo
+reemplazo conserva la copia recuperada y recibe cero bytes tanto del catálogo
+como del objeto en las nuevas lecturas. Recuperar el archivo en otra
+computadora física sigue siendo parte del ensayo en red local.
 
 ## Alcance y contratos
 
@@ -299,10 +301,23 @@ dispositivo. El ensayo comprueba que el reemplazo tiene el acceso denegado al
 archivo fuente y a las claves del propietario, a la configuración y la base de
 datos del proveedor, y a la referencia y la contraseña guardadas por el
 observador. Luego lee el catálogo y el objeto por TCP. Solo el observador
-compara el resultado guardado
-con el original, byte por byte, para un archivo vacío y otro de 4 MiB + 1 byte
-de datos aleatorios recién generados. Todos los procesos comparten un mismo
-núcleo de Linux. [Script del ensayo](../../scripts/test-recovery-processes.sh) · [Proceso de reemplazo](../../internal/conformance/isolated_recovery_linux_test.go)
+compara el resultado guardado con el original, byte por byte, para un archivo
+vacío y otro de 4 MiB + 1 byte de datos aleatorios recién generados.
+
+Después de esa primera comparación, el propietario de la carpeta firma una
+revocación de generación 8. El observador espera a que el propietario compruebe
+que el proveedor confirmó ese registro exacto. Entonces reinicia el proveedor
+con el mismo almacén. El reemplazo conserva en memoria su identidad, el paquete
+de generación 7 desbloqueado y el catálogo verificado. Firma un reto nuevo para
+el catálogo y otro para el objeto cuyo localizador ya conoce. Cada respuesta
+debe contener únicamente la trama de error `DENIED` seguida del fin de la
+transmisión, con cero bytes de contenido.
+
+El reemplazo también reintenta la recuperación en el mismo destino con permiso
+para sobrescribirlo. Comprueba que la solicitud fue denegada y que la ruta
+sigue apuntando al mismo archivo. El observador vuelve a comparar la copia con
+el original, incluido el último byte del segundo bloque. Todos los procesos
+comparten un mismo núcleo de Linux. [Script del ensayo](../../scripts/test-recovery-processes.sh) · [Proceso de reemplazo](../../internal/conformance/isolated_recovery_linux_test.go)
 
 ### Guardar en el destino elegido
 

@@ -27,6 +27,7 @@ import (
 
 // The driver gives each trial its own loopback network namespace.
 const isolatedRecoveryAddress = "127.0.0.1:4001"
+const isolatedGrantGeneration = 7
 
 type ownerEnrollment struct {
 	Agreement                   lan.CatalogAgreement
@@ -125,7 +126,7 @@ func runIsolatedOwner(t *testing.T, passphrase string) {
 	}
 	endpoint := netip.MustParseAddrPort(isolatedRecoveryAddress)
 	pkg := &storageformat.RecoveryPackage{
-		Catalog: scope, ProviderKey: a.ProviderKey, Generation: 7,
+		Catalog: scope, ProviderKey: a.ProviderKey, Generation: isolatedGrantGeneration,
 		Endpoint: endpoint, RecoverySeed: randomTestKey(),
 	}
 	recoveryKey := testPublicKey(pkg.RecoverySeed)
@@ -168,7 +169,27 @@ func runIsolatedOwner(t *testing.T, passphrase string) {
 	}
 }
 
-func runIsolatedProvider(t *testing.T, reopen bool) {
+func runIsolatedRevokingOwner(t *testing.T) {
+	t.Helper()
+	var owner ownerEnrollment
+	readIsolatedEnrollment(t, &owner)
+	record, err := owner.Agreement.SignRevocation(isolatedGrantGeneration+1, owner.AuthoritySeed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	endpoint := netip.MustParseAddrPort(isolatedRecoveryAddress)
+	ack, err := lan.SubmitGrantUpdate(ctx, endpoint, owner.Agreement.ProviderKey, testPeerIdentity(t, owner.UploaderSeed), record)
+	if err != nil {
+		t.Fatalf("confirm revocation: %v", err)
+	}
+	if ack != sha256.Sum256(record) {
+		t.Fatal("acknowledgment differs from the signed revocation")
+	}
+}
+
+func runIsolatedProvider(t *testing.T, role string) {
 	t.Helper()
 	var enrollment providerEnrollment
 	readIsolatedEnrollment(t, &enrollment)
@@ -176,9 +197,16 @@ func runIsolatedProvider(t *testing.T, reopen bool) {
 		HostBytes: 64 << 20, AgreementBytes: 64 << 20, RequesterBytes: 64 << 20,
 		FreeMargin: 1 << 20, MaxRequests: 1,
 	}
-	open, exchanges := lan.CreateUploadProvider, 5
-	if reopen {
-		open, exchanges = lan.OpenUploadProvider, 2
+	open, exchanges := lan.OpenUploadProvider, 0
+	switch role {
+	case "provider":
+		open, exchanges = lan.CreateUploadProvider, 5 // grant, reserve, two PUTs, finalize
+	case "reopened-provider":
+		exchanges = 4 // catalog for the later proof, normal recovery (two reads), revocation
+	case "revoked-provider":
+		exchanges = 3 // two independent proofs, then a recovery attempt at the existing path
+	default:
+		t.Fatal("unknown provider phase")
 	}
 	provider, err := open("store", enrollment.StoreID, enrollment.Agreement, enrollment.UploaderKey, limits)
 	if err != nil {
@@ -201,7 +229,7 @@ func runIsolatedProvider(t *testing.T, reopen bool) {
 			t.Fatalf("provider accounting: rows=%d charged=%d reserved=%d stored=%d err=%v", rows, charged, reserved, stored, err)
 		}
 	}
-	checkStore(reopen)
+	checkStore(role != "provider")
 	host := testPeerIdentity(t, enrollment.ProviderSeed)
 	listener, err := net.ListenTCP("tcp4", net.TCPAddrFromAddrPort(netip.MustParseAddrPort(isolatedRecoveryAddress)))
 	if err != nil {
