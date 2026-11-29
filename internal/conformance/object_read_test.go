@@ -89,13 +89,17 @@ func newLoopbackRead(t *testing.T, f snapshotFixture, object, catalog []byte) *l
 }
 
 func (r *loopbackRead) signedGrant(generation uint64, state byte, key []byte) []byte {
-	record := append([]byte("HiveScope/recovery-grant/v1\x00"), r.pkg.ProviderKey[:]...)
-	record = append(record, r.pkg.Catalog.FolderID[:]...)
-	record = append(record, r.pkg.Catalog.AgreementID[:]...)
+	return signTestGrant(r.pkg, r.authority, generation, state, key)
+}
+
+func signTestGrant(pkg *storageformat.RecoveryPackage, authority ed25519.PrivateKey, generation uint64, state byte, key []byte) []byte {
+	record := append([]byte("HiveScope/recovery-grant/v1\x00"), pkg.ProviderKey[:]...)
+	record = append(record, pkg.Catalog.FolderID[:]...)
+	record = append(record, pkg.Catalog.AgreementID[:]...)
 	record = binary.BigEndian.AppendUint64(record, generation)
 	record = append(record, state, 1) // scope: read this agreement
 	record = append(record, key...)
-	return append(record, ed25519.Sign(r.authority, record)...)
+	return append(record, ed25519.Sign(authority, record)...)
 }
 
 func (r *loopbackRead) signRead(kind byte, locator, challenge [32]byte) []byte {

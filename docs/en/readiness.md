@@ -1,4 +1,4 @@
-<!-- docs-pair: readiness; revision: 22 -->
+<!-- docs-pair: readiness; revision: 23 -->
 
 [English](readiness.md) | [Español](../es/readiness.md) | [Index](README.md)
 
@@ -21,6 +21,7 @@ publication reply can be retried after reopening the provider. The trial
 checks the original signed receipt, a single charge and the recovered bytes.
 The empty file and the file that crosses the first 4 MiB block boundary also
 go through upload, confirmation, provider reopen and recovery to a chosen path.
+A Linux trial repeats both cases under separate user IDs after the owner exits.
 Recovery on a separate physical computer remains part of the LAN trial.
 
 ## Scope and contracts
@@ -78,8 +79,7 @@ Use synthetic inputs throughout. The identifiers below let a contributor record
 each result against a build. At commit `990e836`, M1-01 passed in memory
 with the five-byte fixture and Go 1.27.4 on Windows amd64. The M1-04 checks
 below cover package rejection and a provider identity mismatch at the same endpoint.
-The full acceptance procedure still needs a replacement device and a running
-storage provider.
+The physical LAN trial still needs a separate replacement computer.
 
 | ID | Trial | Evidence to retain |
 | --- | --- | --- |
@@ -258,6 +258,26 @@ verified attempt replaces it. [Remote save tests](../../internal/conformance/obj
 The test builds the synthetic ciphertext and recovery export with fixture
 encoders. The provider, requester and replacement run on one host.
 [Upload and recovery trial](../../internal/conformance/upload_recovery_linux_test.go)
+
+### Recover after the owner process exits
+
+Run `bash scripts/test-recovery-processes.sh` on Linux with the Go dependencies
+cached, cgo, SQLite development files, `ip`, `setpriv` and sudo access.
+Run it as an ordinary user. The observer starts the owner, provider and
+replacement under three different unprivileged user IDs in a loopback-only
+network namespace. Each case starts with fresh keys and an empty provider.
+Once the owner has uploaded both items and saved the signed receipt, the owner
+and the first provider process exit. A new provider process opens the same store.
+
+The replacement starts with one file, the encrypted recovery package. It
+receives the passphrase on standard input and generates its own device identity.
+The trial requires permission errors when the replacement tries to open the
+owner's source or keys, the provider's enrollment file or database, or the
+observer's reference file or passphrase.
+It then reads the catalog and object over TCP. Only the observer compares the
+saved output with the original, byte for byte, for an empty file and for
+4 MiB + 1 byte of fresh random data. All processes share one Linux kernel.
+[Trial script](../../scripts/test-recovery-processes.sh) · [Replacement process](../../internal/conformance/isolated_recovery_linux_test.go)
 
 ### Save at a chosen destination
 

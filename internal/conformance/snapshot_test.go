@@ -56,9 +56,9 @@ func fixtureGCM(t *testing.T, key []byte) cipher.AEAD {
 	return gcm
 }
 
-func fixtureCatalogGCM(t *testing.T, salt []byte) cipher.AEAD {
+func fixtureCatalogGCM(t *testing.T, readKey, salt []byte) cipher.AEAD {
 	t.Helper()
-	key, err := hkdf.Key(sha256.New, repeated(0xe5, 32), salt, "HiveScope/catalog-key/v1", 32)
+	key, err := hkdf.Key(sha256.New, readKey, salt, "HiveScope/catalog-key/v1", 32)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,16 +102,22 @@ func (f snapshotFixture) context(t *testing.T) storageformat.CatalogContext {
 // docs/en/file-catalog.md pin the result of this test-only encoder.
 func (f snapshotFixture) sealObject(t *testing.T) []byte {
 	t.Helper()
-	size := len(f.plaintext)
-	gcm := fixtureGCM(t, repeated(f.versionKey, 32))
+	return sealTestObject(t, f.plaintext, [16]byte(repeated(0xa1, 16)),
+		[16]byte(repeated(f.versionID, 16)), [32]byte(repeated(f.versionKey, 32)))
+}
+
+func sealTestObject(t *testing.T, plaintext []byte, folder, version [16]byte, key [32]byte) []byte {
+	t.Helper()
+	size := len(plaintext)
+	gcm := fixtureGCM(t, key[:])
 	var object []byte
 	for index := 0; ; index++ {
 		start := index * fixtureBlockSize
 		end := min(start+fixtureBlockSize, size)
-		chunk := f.plaintext[start:end]
+		chunk := plaintext[start:end]
 		var nonce [12]byte
 		binary.BigEndian.PutUint32(nonce[8:], uint32(index))
-		aad := slices.Concat([]byte("HiveScope/block/v1\x00"), repeated(0xa1, 16), repeated(f.versionID, 16))
+		aad := slices.Concat([]byte("HiveScope/block/v1\x00"), folder[:], version[:])
 		aad = binary.BigEndian.AppendUint64(aad, uint64(size))
 		aad = binary.BigEndian.AppendUint32(aad, uint32(index))
 		aad = binary.BigEndian.AppendUint32(aad, uint32(len(chunk)))
@@ -123,27 +129,36 @@ func (f snapshotFixture) sealObject(t *testing.T) []byte {
 }
 
 func (f snapshotFixture) entry(object []byte) []byte {
-	entry := slices.Concat(repeated(f.versionID, 16), repeated(f.objectLocator, 32), repeated(f.versionKey, 32))
-	entry = binary.BigEndian.AppendUint64(entry, uint64(len(f.plaintext)))
-	entry = binary.BigEndian.AppendUint16(entry, uint16(len(f.name)))
-	entry = append(entry, f.name...)
+	return testCatalogEntry(f.name, len(f.plaintext), [16]byte(repeated(f.versionID, 16)),
+		[32]byte(repeated(f.objectLocator, 32)), [32]byte(repeated(f.versionKey, 32)), object)
+}
+
+func testCatalogEntry(name string, size int, version [16]byte, locator, key [32]byte, object []byte) []byte {
+	entry := slices.Concat(version[:], locator[:], key[:])
+	entry = binary.BigEndian.AppendUint64(entry, uint64(size))
+	entry = binary.BigEndian.AppendUint16(entry, uint16(len(name)))
+	entry = append(entry, name...)
 	digest := sha256.Sum256(object)
 	return append(entry, digest[:]...)
 }
 
 func (f snapshotFixture) sealCatalog(t *testing.T, entry []byte) []byte {
 	t.Helper()
-	salt := repeated(f.catalogSalt, 32)
-	header := append([]byte("HSC1"), salt...)
-	header = binary.BigEndian.AppendUint32(header, uint32(len(entry)))
-	context := slices.Concat(repeated(0xa1, 16), repeated(0xb2, 16), repeated(f.catalogLocator, 32))
-	aad := slices.Concat([]byte("HiveScope/catalog/v1\x00"), context, header)
-	sealed := fixtureCatalogGCM(t, salt).Seal(nil, make([]byte, 12), entry, aad)
-	unsigned := slices.Concat(header, sealed)
-	transcript := slices.Concat([]byte("HiveScope/catalog-sign/v1\x00"), context, unsigned)
 	// Public RFC 8032 §7.1 TEST 1024 signing seed.
 	seed := mustHex(t, "f5e5767cf153319517630f226876b86c8160cc583bc013744c6bf255f5cc0ee5")
-	return append(unsigned, ed25519.Sign(ed25519.NewKeyFromSeed(seed), transcript)...)
+	return sealTestCatalog(t, f.context(t), [32]byte(repeated(f.catalogSalt, 32)), ed25519.NewKeyFromSeed(seed), entry)
+}
+
+func sealTestCatalog(t *testing.T, scope storageformat.CatalogContext, salt [32]byte, signer ed25519.PrivateKey, entry []byte) []byte {
+	t.Helper()
+	header := append([]byte("HSC1"), salt[:]...)
+	header = binary.BigEndian.AppendUint32(header, uint32(len(entry)))
+	context := slices.Concat(scope.FolderID[:], scope.AgreementID[:], scope.CatalogLocator[:])
+	aad := slices.Concat([]byte("HiveScope/catalog/v1\x00"), context, header)
+	sealed := fixtureCatalogGCM(t, scope.FolderReadKey[:], salt[:]).Seal(nil, make([]byte, 12), entry, aad)
+	unsigned := slices.Concat(header, sealed)
+	transcript := slices.Concat([]byte("HiveScope/catalog-sign/v1\x00"), context, unsigned)
+	return append(unsigned, ed25519.Sign(signer, transcript)...)
 }
 
 func fiveByteSnapshot(t *testing.T) (object, catalog []byte) {

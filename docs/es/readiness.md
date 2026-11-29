@@ -1,4 +1,4 @@
-<!-- docs-pair: readiness; revision: 22 -->
+<!-- docs-pair: readiness; revision: 23 -->
 
 [English](../en/readiness.md) | [Español](readiness.md) | [Índice](README.md)
 
@@ -22,8 +22,10 @@ catálogo, el proveedor conserva el objeto ya recibido. Si se pierde la respuest
 de publicación, el ensayo reabre el proveedor, reintenta y comprueba el recibo
 firmado original, el cargo único y los bytes recuperados. El archivo vacío y el
 que supera el primer bloque de 4 MiB también pasan por la subida, la confirmación,
-la reapertura del proveedor y la recuperación en el destino elegido. Recuperar el
-archivo en otra computadora física sigue siendo parte del ensayo en red local.
+la reapertura del proveedor y la recuperación en el destino elegido. Un ensayo
+en Linux repite ambos casos con usuarios distintos después de cerrar el proceso
+del propietario. Recuperar el archivo en otra computadora física sigue siendo
+parte del ensayo en red local.
 
 ## Alcance y contratos
 
@@ -85,8 +87,7 @@ cada resultado con la versión que lo produjo. En el commit `990e836`,
 M1-01 pasó en memoria con la muestra de cinco bytes y Go 1.27.4 sobre Windows
 amd64. Las pruebas de M1-04 descritas más adelante cubren el rechazo del
 paquete y la discrepancia de identidad del proveedor en la misma dirección y
-puerto. El procedimiento completo requiere todavía un equipo de reemplazo y
-un proveedor de almacenamiento en funcionamiento.
+puerto. La prueba en una LAN física aún requiere otra computadora como reemplazo.
 
 | ID | Ensayo | Evidencia que registrar |
 | --- | --- | --- |
@@ -280,6 +281,28 @@ siguiente intento verificado los reemplaza. [Pruebas de guardado por red](../../
 El ensayo genera los datos cifrados y el paquete sintético con herramientas de
 prueba. El proveedor, el solicitante y el dispositivo de reemplazo se ejecutan
 en un solo equipo. [Ensayo de subida y recuperación](../../internal/conformance/upload_recovery_linux_test.go)
+
+### Recuperar después de cerrar el proceso del propietario
+
+Ejecuta `bash scripts/test-recovery-processes.sh` en Linux con las dependencias
+de Go en caché, cgo, los archivos de desarrollo de SQLite, `ip`, `setpriv` y
+acceso a sudo. Inícialo como usuario ordinario. El observador ejecuta al
+propietario, al proveedor y al reemplazo con tres usuarios sin privilegios en
+una red aislada que solo tiene interfaz de bucle local. Cada caso empieza con
+claves nuevas y un proveedor vacío. Cuando el propietario termina de subir
+ambos elementos y guarda el recibo firmado, se cierran su proceso y el del
+proveedor. Otro proceso del proveedor abre el mismo almacén.
+
+El reemplazo arranca con un solo archivo, el paquete de recuperación cifrado.
+Recibe la contraseña por la entrada estándar y genera su propia identidad de
+dispositivo. El ensayo comprueba que el reemplazo tiene el acceso denegado al
+archivo fuente y a las claves del propietario, a la configuración y la base de
+datos del proveedor, y a la referencia y la contraseña guardadas por el
+observador. Luego lee el catálogo y el objeto por TCP. Solo el observador
+compara el resultado guardado
+con el original, byte por byte, para un archivo vacío y otro de 4 MiB + 1 byte
+de datos aleatorios recién generados. Todos los procesos comparten un mismo
+núcleo de Linux. [Script del ensayo](../../scripts/test-recovery-processes.sh) · [Proceso de reemplazo](../../internal/conformance/isolated_recovery_linux_test.go)
 
 ### Guardar en el destino elegido
 

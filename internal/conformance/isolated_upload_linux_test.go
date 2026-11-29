@@ -1,0 +1,228 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+//go:build linux && !android && cgo
+
+package conformance
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/RubioKo/hivescope/internal/grantstore"
+	"github.com/RubioKo/hivescope/internal/lan"
+	"github.com/RubioKo/hivescope/internal/storageformat"
+	"github.com/libp2p/go-libp2p/core/crypto"
+)
+
+// The driver gives each trial its own loopback network namespace.
+const isolatedRecoveryAddress = "127.0.0.1:4001"
+
+type ownerEnrollment struct {
+	Agreement                   lan.CatalogAgreement
+	UploaderSeed, AuthoritySeed [32]byte
+}
+
+type providerEnrollment struct {
+	Agreement                          lan.CatalogAgreement
+	ProviderSeed, UploaderKey, StoreID [32]byte
+}
+
+func randomTestID() (id [16]byte) {
+	rand.Read(id[:])
+	return id
+}
+
+func randomTestKey() (key [32]byte) {
+	rand.Read(key[:])
+	return key
+}
+
+func testPublicKey(seed [32]byte) [32]byte {
+	return [32]byte(ed25519.NewKeyFromSeed(seed[:]).Public().(ed25519.PublicKey))
+}
+
+func testPeerIdentity(t *testing.T, seed [32]byte) crypto.PrivKey {
+	t.Helper()
+	key, err := crypto.UnmarshalEd25519PrivateKey(ed25519.NewKeyFromSeed(seed[:]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return key
+}
+
+// Only the observer provisions the agreement. The provider receives its own
+// TLS seed and public enrollment. Data and recovery keys are generated later
+// inside the owner's process.
+func provisionIsolatedPeers(t *testing.T, ownerDir, providerDir string) {
+	t.Helper()
+	provider, uploader, authority := randomTestKey(), randomTestKey(), randomTestKey()
+	now := time.Now().UTC().Truncate(time.Second)
+	agreement := lan.CatalogAgreement{
+		ProviderKey: testPublicKey(provider), AuthorityKey: testPublicKey(authority),
+		FolderID: randomTestID(), AgreementID: randomTestID(),
+		Start: now.Add(-time.Hour), Expiry: now.Add(time.Hour),
+	}
+	write := func(dir string, enrollment any) {
+		t.Helper()
+		data, err := json.Marshal(enrollment)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "enrollment.json"), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(ownerDir, ownerEnrollment{Agreement: agreement, UploaderSeed: uploader, AuthoritySeed: authority})
+	write(providerDir, providerEnrollment{Agreement: agreement, ProviderSeed: provider, UploaderKey: testPublicKey(uploader), StoreID: randomTestKey()})
+}
+
+func readIsolatedEnrollment(t *testing.T, role any) {
+	t.Helper()
+	data, err := os.ReadFile("enrollment.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, role); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func runIsolatedOwner(t *testing.T, passphrase string) {
+	t.Helper()
+	var owner ownerEnrollment
+	readIsolatedEnrollment(t, &owner)
+	source, err := os.ReadFile("source.bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := owner.Agreement
+	signer := randomTestKey()
+	scope := storageformat.CatalogContext{
+		FolderID: a.FolderID, AgreementID: a.AgreementID, CatalogLocator: randomTestKey(),
+		FolderReadKey: randomTestKey(), CatalogVerifyKey: testPublicKey(signer),
+	}
+	version, locator, blockKey := randomTestID(), randomTestKey(), randomTestKey()
+	object := sealTestObject(t, source, a.FolderID, version, blockKey)
+	entry := testCatalogEntry("source.bin", len(source), version, locator, blockKey, object)
+	catalog := sealTestCatalog(t, scope, randomTestKey(), ed25519.NewKeyFromSeed(signer[:]), entry)
+	manifest, err := lan.NewUploadManifest(a.ProviderKey, testPublicKey(owner.UploaderSeed),
+		a.FolderID, a.AgreementID, randomTestID(),
+		lan.UploadItem{Locator: locator, Digest: sha256.Sum256(object), Size: uint64(len(object))},
+		lan.UploadItem{Locator: scope.CatalogLocator, Digest: sha256.Sum256(catalog), Size: uint64(len(catalog))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	endpoint := netip.MustParseAddrPort(isolatedRecoveryAddress)
+	pkg := &storageformat.RecoveryPackage{
+		Catalog: scope, ProviderKey: a.ProviderKey, Generation: 7,
+		Endpoint: endpoint, RecoverySeed: randomTestKey(),
+	}
+	recoveryKey := testPublicKey(pkg.RecoverySeed)
+	grant := signTestGrant(pkg, ed25519.NewKeyFromSeed(owner.AuthoritySeed[:]), pkg.Generation, 1, recoveryKey[:])
+	uploader := testPeerIdentity(t, owner.UploaderSeed)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	if ack, err := lan.SubmitGrantUpdate(ctx, endpoint, a.ProviderKey, uploader, grant); err != nil || ack != sha256.Sum256(grant) {
+		t.Fatalf("expected acknowledgement of the owner's read grant: %v", err)
+	}
+	pending, err := lan.SubmitReservation(ctx, endpoint, a.ProviderKey, uploader, manifest)
+	if err != nil || pending.Code != 1 || pending.Mask != 0 {
+		t.Fatalf("RESERVE: state=%d mask=%d err=%v", pending.Code, pending.Mask, err)
+	}
+	stage := func(kind, wantMask byte, sealed []byte) {
+		t.Helper()
+		state, err := lan.PutUploadItem(ctx, endpoint, a.ProviderKey, uploader, manifest, kind, bytes.NewReader(sealed))
+		if err != nil || state.Code != 1 || state.Mask != wantMask || state.Deadline != pending.Deadline {
+			t.Fatalf("PUT %d: state=%d mask=%d err=%v", kind, state.Code, state.Mask, err)
+		}
+	}
+	stage(lan.UploadObject, lan.UploadObject, object)
+	stage(lan.UploadCatalog, lan.UploadObject|lan.UploadCatalog, catalog)
+	expiry := a.Expiry.Unix()
+	committed, err := lan.ConfirmUpload(ctx, endpoint, a.ProviderKey, uploader, manifest, expiry, ".")
+	if err != nil || committed.Code != 2 {
+		t.Fatalf("expected a confirmed upload: state=%d err=%v", committed.Code, err)
+	}
+	digest := sha256.Sum256(manifest[:])
+	if err := grantstore.VerifyUploadReceipt(committed.Receipt, a.ProviderKey, digest, expiry); err != nil {
+		t.Fatal(err)
+	}
+	requireFileBytes(t, fmt.Sprintf("%x.receipt", digest), committed.Receipt[:])
+	salt := randomTestID()
+	var nonce [12]byte
+	rand.Read(nonce[:])
+	export := encodeRecoveryExample(t, pkg, passphrase, salt[:], nonce[:]).seal()
+	if err := os.WriteFile("snapshot.hsrp", export, 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func runIsolatedProvider(t *testing.T, reopen bool) {
+	t.Helper()
+	var enrollment providerEnrollment
+	readIsolatedEnrollment(t, &enrollment)
+	limits := grantstore.UploadLimits{
+		HostBytes: 64 << 20, AgreementBytes: 64 << 20, RequesterBytes: 64 << 20,
+		FreeMargin: 1 << 20, MaxRequests: 1,
+	}
+	open, exchanges := lan.CreateUploadProvider, 5
+	if reopen {
+		open, exchanges = lan.OpenUploadProvider, 2
+	}
+	provider, err := open("store", enrollment.StoreID, enrollment.Agreement, enrollment.UploaderKey, limits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := provider.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	checkStore := func(committed bool) {
+		t.Helper()
+		rows, charged, err := provider.UploadUsage()
+		if err != nil {
+			t.Fatal(err)
+		}
+		reserved, stored, err := provider.UploadAccounting()
+		if err != nil || reserved != 0 || charged != stored ||
+			(committed && (rows != 1 || stored == 0)) || (!committed && (rows != 0 || stored != 0)) {
+			t.Fatalf("provider accounting: rows=%d charged=%d reserved=%d stored=%d err=%v", rows, charged, reserved, stored, err)
+		}
+	}
+	checkStore(reopen)
+	host := testPeerIdentity(t, enrollment.ProviderSeed)
+	listener, err := net.ListenTCP("tcp4", net.TCPAddrFromAddrPort(netip.MustParseAddrPort(isolatedRecoveryAddress)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	deadline, _ := ctx.Deadline()
+	if err := listener.SetDeadline(deadline); err != nil {
+		t.Fatal(err)
+	}
+	fmt.Println("HiveScope recovery provider ready")
+	for i := range exchanges {
+		socket, err := listener.Accept()
+		if err != nil {
+			t.Fatalf("accept connection %d of %d: %v", i+1, exchanges, err)
+		}
+		if err := provider.ServeRead(ctx, socket, host); err != nil {
+			t.Fatalf("serve connection %d of %d: %v", i+1, exchanges, err)
+		}
+	}
+	checkStore(true)
+}
