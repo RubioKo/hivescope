@@ -92,33 +92,46 @@ def run_at_terminal(binary, destination, passphrase, *, package="snapshot.hsrp",
     return status, b"File recovered." in output
 
 
-def verify_retained_save(binary, passphrase):
+def verify_retained_save(binary, passphrase, mode):
     destination = Path("unconfirmed.bin")
     state, = Path(".").glob(".hivescope-restore-*")
     intent = state / "restore-v1"
-    original_intent = intent.read_bytes()
-    if len(original_intent) != 32 or list(state.iterdir()) != [intent]:
+    if intent.stat().st_size != 32 or list(state.iterdir()) != [intent]:
         raise RuntimeError("expected an intact restore intent from the previous process")
     command = [binary, "verify-save", "--package", "snapshot.hsrp", "--destination", str(destination),
                "--state", str(state)]
 
-    def verify(expect_match):
+    def file_snapshot(path):
+        metadata = path.stat()
+        return metadata.st_dev, metadata.st_ino, metadata.st_mtime_ns, path.read_bytes()
+
+    original_intent = file_snapshot(intent)
+
+    def verify(expected):
         # Keep the independent reference outside this account. Here the reader
         # checks that verification did not rewrite even the differing version.
-        before = destination.stat()
-        contents = destination.read_bytes()
+        before = file_snapshot(destination)
         status, output = terminal_exchange(command, [b"Recovery passphrase: "], passphrase)
-        confirmed = b"Save confirmed." in output.splitlines()
-        if expect_match:
-            if status != 0 or not confirmed:
-                raise trial_failure("could not confirm matching destination", status, output, passphrase)
-        elif status != 1 or confirmed or b"destination differs from the verified version" not in output:
-            raise trial_failure("did not report the differing destination", status, output, passphrase)
-        after = destination.stat()
-        if (not os.path.samestat(before, after) or before.st_mtime_ns != after.st_mtime_ns
-                or destination.read_bytes() != contents or list(state.iterdir()) != [intent]
-                or intent.read_bytes() != original_intent):
-            raise RuntimeError("verification changed the destination or its restore state")
+        reported = []
+        if b"Save confirmed." in output.splitlines():
+            reported.append("confirmed")
+        if b"destination differs from the verified version" in output:
+            reported.append("different")
+        if b"save remains unconfirmed" in output:
+            reported.append("unconfirmed")
+        if status != (0 if expected == "confirmed" else 1) or reported != [expected]:
+            raise trial_failure(f"expected only the {expected} save outcome", status, output, passphrase)
+        if file_snapshot(destination) != before:
+            raise RuntimeError(f"{expected} verification changed the destination")
+        if list(state.iterdir()) != [intent] or file_snapshot(intent) != original_intent:
+            raise RuntimeError(f"{expected} verification changed the restore record or left temporary files")
+
+    if mode == "verify-disconnected":
+        verify("unconfirmed")
+        return
+    if mode == "verify-reconnected":
+        verify("confirmed")
+        return
 
     # The file has one byte in the second authenticated block. A length-only
     # or first-block comparison would incorrectly confirm this edit.
@@ -127,11 +140,11 @@ def verify_retained_save(binary, passphrase):
         last = edited.read(1)
         edited.seek(-1, os.SEEK_END)
         edited.write(bytes([last[0] ^ 1]))
-    verify(False)
+    verify("different")
     with destination.open("r+b") as edited:
         edited.seek(-1, os.SEEK_END)
         edited.write(last)
-    verify(True)
+    verify("confirmed")
 
 
 def main():
@@ -139,8 +152,8 @@ def main():
     passphrase = sys.stdin.buffer.readline().removesuffix(b"\n")
     if not passphrase:
         raise RuntimeError("missing synthetic passphrase")
-    if sys.argv[2:] == ["verify-save"]:
-        verify_retained_save(binary, passphrase)
+    if len(sys.argv) == 3 and sys.argv[2] in ("verify-save", "verify-disconnected", "verify-reconnected"):
+        verify_retained_save(binary, passphrase, sys.argv[2])
         return
     if sys.argv[2:] == ["trial"]:
         command = [binary, "trial-recovery", "--package", "snapshot.hsrp", "--destination", "trial.bin"]

@@ -1,4 +1,4 @@
-<!-- docs-pair: readiness; revision: 34 -->
+<!-- docs-pair: readiness; revision: 35 -->
 
 [English](readiness.md) | [Español](../es/readiness.md) | [Index](README.md)
 
@@ -749,13 +749,17 @@ destination. [Restore record](file-catalog.md)
   record. To recover a separate copy, run `recover` with a new destination.
 - **Inconclusive.** A missing or mismatched record, a revoked grant, a
   transfer error or a file that changes during comparison prevents
-  confirmation. Keep the destination and attempt directory. For a transient
-  failure, retry the same command once the cause is resolved.
+  confirmation. If the provider disconnects, the CLI reports
+  `save remains unconfirmed`. Keep the destination and attempt directory.
+  When the provider is reachable again, repeat the same `verify-save` command.
 
 The virtual LAN rehearsal retains a real restore record across processes for
 a 4,194,305-byte file. One fresh CLI process must preserve a file whose final
-byte was changed. Another must confirm the original bytes. This exercises a
-restart before confirmation. Physical power loss requires a separate trial.
+byte was changed. Another must confirm the original bytes. The rehearsal also
+disconnects the provider during the encrypted object transfer. The command
+must leave the save unconfirmed and preserve both the destination file and
+its `restore-v1` record. After reconnection, the same command must confirm
+all 4,194,305 bytes. Physical power loss requires a separate trial.
 [Virtual LAN rehearsal](../../scripts/test-recovery-processes.sh)
 
 In the five-byte test the process that saved the file has exited. Reopening

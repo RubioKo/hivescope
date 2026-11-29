@@ -1,4 +1,4 @@
-<!-- docs-pair: readiness; revision: 34 -->
+<!-- docs-pair: readiness; revision: 35 -->
 
 [English](../en/readiness.md) | [Español](readiness.md) | [Índice](README.md)
 
@@ -805,15 +805,19 @@ temporal privado y compara sus bytes y su longitud con el archivo de destino.
   un destino nuevo.
 - **Sin confirmar.** Si falta el registro o no corresponde al intento, se ha
   revocado el permiso, falla la transferencia o el archivo cambia durante la
-  comparación, el guardado sigue sin confirmar. Conserva el destino y el
-  directorio del intento. Si el fallo es temporal, vuelve a ejecutar el mismo
-  comando cuando se resuelva.
+  comparación, el guardado sigue sin confirmar. Si el proveedor se desconecta,
+  la CLI indica `save remains unconfirmed`. Conserva el destino y el
+  directorio del intento. Cuando el proveedor vuelva a estar accesible,
+  ejecuta el mismo comando `verify-save`.
 
 El ensayo en LAN virtual conserva entre procesos un registro real de
 recuperación de un archivo de 4.194.305 bytes. Una nueva ejecución de la CLI
 debe preservar el archivo con su último byte modificado. Otra debe confirmar
-los bytes originales. Este ensayo reproduce un reinicio antes de confirmar el
-guardado. Un corte eléctrico físico requiere una prueba aparte.
+los bytes originales. El ensayo también desconecta al proveedor durante la
+transferencia del objeto cifrado. El comando debe dejar el guardado sin
+confirmar y conservar tanto el archivo de destino como su registro
+`restore-v1`. Al reconectar al proveedor, el mismo comando debe confirmar
+los 4.194.305 bytes. Un corte eléctrico físico requiere una prueba aparte.
 [Ensayo en LAN virtual](../../scripts/test-recovery-processes.sh)
 
 En la prueba de cinco bytes ya terminó el proceso que guardó el archivo. Al

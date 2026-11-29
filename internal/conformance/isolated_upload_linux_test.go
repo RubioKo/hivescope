@@ -235,6 +235,8 @@ func runIsolatedProvider(t *testing.T, role string) {
 		exchanges = 4 // catalog for the later proof, normal recovery (two reads), revocation
 	case "revoked-provider":
 		exchanges = 3 // two independent proofs, then a recovery attempt at the existing path
+	case "disconnecting-provider":
+		exchanges = 4 // catalog and object for the initial save, then both again for verify-save
 	default:
 		t.Fatal("unknown provider phase")
 	}
@@ -277,6 +279,10 @@ func runIsolatedProvider(t *testing.T, role string) {
 		socket, err := listener.Accept()
 		if err != nil {
 			t.Fatalf("accept connection %d of %d: %v", i+1, exchanges, err)
+		}
+		if role == "disconnecting-provider" && i == exchanges-1 {
+			serveUntilDisconnected(t, ctx, provider, socket, host)
+			continue
 		}
 		if err := provider.ServeRead(ctx, socket, host); err != nil {
 			t.Fatalf("serve connection %d of %d: %v", i+1, exchanges, err)
