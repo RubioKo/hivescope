@@ -92,11 +92,56 @@ def run_at_terminal(binary, destination, passphrase, *, package="snapshot.hsrp",
     return status, b"File recovered." in output
 
 
+def verify_retained_save(binary, passphrase):
+    destination = Path("unconfirmed.bin")
+    state, = Path(".").glob(".hivescope-restore-*")
+    intent = state / "restore-v1"
+    original_intent = intent.read_bytes()
+    if len(original_intent) != 32 or list(state.iterdir()) != [intent]:
+        raise RuntimeError("expected an intact restore intent from the previous process")
+    command = [binary, "verify-save", "--package", "snapshot.hsrp", "--destination", str(destination),
+               "--state", str(state)]
+
+    def verify(expect_match):
+        # Keep the independent reference outside this account. Here the reader
+        # checks that verification did not rewrite even the differing version.
+        before = destination.stat()
+        contents = destination.read_bytes()
+        status, output = terminal_exchange(command, [b"Recovery passphrase: "], passphrase)
+        confirmed = b"Save confirmed." in output.splitlines()
+        if expect_match:
+            if status != 0 or not confirmed:
+                raise trial_failure("could not confirm matching destination", status, output, passphrase)
+        elif status != 1 or confirmed or b"destination differs from the verified version" not in output:
+            raise trial_failure("did not report the differing destination", status, output, passphrase)
+        after = destination.stat()
+        if (not os.path.samestat(before, after) or before.st_mtime_ns != after.st_mtime_ns
+                or destination.read_bytes() != contents or list(state.iterdir()) != [intent]
+                or intent.read_bytes() != original_intent):
+            raise RuntimeError("verification changed the destination or its restore state")
+
+    # The file has one byte in the second authenticated block. A length-only
+    # or first-block comparison would incorrectly confirm this edit.
+    with destination.open("r+b") as edited:
+        edited.seek(-1, os.SEEK_END)
+        last = edited.read(1)
+        edited.seek(-1, os.SEEK_END)
+        edited.write(bytes([last[0] ^ 1]))
+    verify(False)
+    with destination.open("r+b") as edited:
+        edited.seek(-1, os.SEEK_END)
+        edited.write(last)
+    verify(True)
+
+
 def main():
     binary = sys.argv[1]
     passphrase = sys.stdin.buffer.readline().removesuffix(b"\n")
     if not passphrase:
         raise RuntimeError("missing synthetic passphrase")
+    if sys.argv[2:] == ["verify-save"]:
+        verify_retained_save(binary, passphrase)
+        return
     if sys.argv[2:] == ["trial"]:
         command = [binary, "trial-recovery", "--package", "snapshot.hsrp", "--destination", "trial.bin"]
         marker = (b"Recovery saved. Compare the destination with the independent reference, "

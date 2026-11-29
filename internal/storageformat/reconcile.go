@@ -21,12 +21,20 @@ var ErrDestinationDiffers = errors.New("destination differs from verified snapsh
 // Failed verification, I/O, or a concurrent change leaves the outcome uncertain.
 // This operation never creates or replaces the selected file.
 func (s *Snapshot) ReopenPublication(src io.Reader, destination, stateDir string) error {
-	return s.reopenPublication(src, destination, stateDir, (*os.File).Sync, syncPublishDir)
+	return s.reopenPublication(src, destination, stateDir, openRestoreState, (*os.File).Sync, syncPublishDir)
 }
 
+// ReopenRestoreAttempt verifies a CLI save using the private directory made
+// by PrepareNewRestore. The record remains available if confirmation is lost.
+func (s *Snapshot) ReopenRestoreAttempt(src io.Reader, destination, stateDir string) error {
+	return s.reopenPublication(src, destination, stateDir, openRestoreAttempt, (*os.File).Sync, syncPublishDir)
+}
+
+type restoreStateOpener func(string, *os.File) (*publicationDirectory, error)
+
 func (s *Snapshot) reopenPublication(src io.Reader, destination, stateDir string,
-	syncFile, syncDir func(*os.File) error) error {
-	match, err := s.comparePublication(src, destination, stateDir, syncFile, syncDir)
+	openState restoreStateOpener, syncFile, syncDir func(*os.File) error) error {
+	match, err := s.comparePublication(src, destination, stateDir, openState, syncFile, syncDir)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrPublicationUncertain, err)
 	}
@@ -37,7 +45,7 @@ func (s *Snapshot) reopenPublication(src io.Reader, destination, stateDir string
 }
 
 func (s *Snapshot) comparePublication(src io.Reader, destination, stateDir string,
-	syncFile, syncDir func(*os.File) error) (match bool, err error) {
+	openState restoreStateOpener, syncFile, syncDir func(*os.File) error) (match bool, err error) {
 	if src == nil {
 		return false, errors.New("sealed object unavailable")
 	}
@@ -50,7 +58,7 @@ func (s *Snapshot) comparePublication(src io.Reader, destination, stateDir strin
 		return false, err
 	}
 	defer func() { err = errors.Join(err, dir.Close()) }()
-	state, err := openRestoreState(stateDir, dir)
+	state, err := openState(stateDir, dir)
 	if err != nil {
 		return false, err
 	}

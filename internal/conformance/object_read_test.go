@@ -342,6 +342,62 @@ func TestRemoteObjectSizeMustMatchSignedCatalog(t *testing.T) {
 	}
 }
 
+func checkSavedFileEvidence(t *testing.T, parent string) {
+	t.Helper()
+	f := hiveFixture()
+	snapshot, object := publicationFixture(t, f)
+	catalog := f.sealCatalog(t, f.entry(object))
+	destination := filepath.Join(parent, "selected.bin")
+	state, err := storageformat.PrepareNewRestore(destination)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := snapshot.SaveRecoverableObject(bytes.NewReader(object), destination, false, state); err != nil {
+		t.Fatal(err)
+	}
+	edited := []byte("Hive!")
+	if err := os.WriteFile(destination, edited, 0600); err != nil {
+		t.Fatal(err)
+	}
+	damaged := bytes.Clone(object)
+	damaged[len(damaged)-1] ^= 1
+	for _, tc := range []struct {
+		name   string
+		sealed []byte
+		want   error
+	}{
+		{"verified difference", object, storageformat.ErrDestinationDiffers},
+		{"bad last tag", damaged, storageformat.ErrPublicationUncertain},
+		{"wrong wire length", object[:len(object)-1], storageformat.ErrPublicationUncertain},
+		{"revoked reader", object, lan.ErrReadDenied},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			trial := newLoopbackRead(t, f, tc.sealed, catalog)
+			connections := 2
+			if tc.want == lan.ErrReadDenied {
+				if err := trial.provider.LoadGrant(trial.signedGrant(8, 2, make([]byte, 32))); err != nil {
+					t.Fatal(err)
+				}
+				connections = 1
+			}
+			trial.session(t, tc.name, connections, func(ctx context.Context) error {
+				err := lan.VerifySavedFile(ctx, trial.pkg, trial.device, destination, state)
+				if !errors.Is(err, tc.want) ||
+					errors.Is(err, storageformat.ErrDestinationDiffers) != (tc.want == storageformat.ErrDestinationDiffers) ||
+					errors.Is(err, storageformat.ErrPublicationUncertain) != (tc.want != storageformat.ErrDestinationDiffers) {
+					return fmt.Errorf("wrong verification result: got %v, want %v", err, tc.want)
+				}
+				return nil
+			})
+			requireFileBytes(t, destination, edited)
+			entries, err := os.ReadDir(state)
+			if err != nil || len(entries) != 1 || entries[0].Name() != "restore-v1" {
+				t.Fatal("verification must retain the intent and discard temporary plaintext")
+			}
+		})
+	}
+}
+
 func TestObjectChallengeRejectsMismatchedCatalogLocally(t *testing.T) {
 	_, catalog := fiveByteSnapshot(t)
 	trusted := hiveFixture().context(t)

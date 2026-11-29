@@ -1,4 +1,4 @@
-<!-- docs-pair: roadmap; revision: 15 -->
+<!-- docs-pair: roadmap; revision: 16 -->
 
 [English](../en/roadmap.md) | [Español](roadmap.md) | [Índice](README.md)
 
@@ -38,9 +38,11 @@ el registro firmado que guardó. `backup` cifra el archivo elegido y su catálog
 y obtiene un recibo firmado del proveedor que habilitó las subidas.
 `export-recovery` protege el paquete del lector con una contraseña. En el
 equipo de reemplazo, `recover` usa ese paquete para localizar mediante el
-catálogo la versión guardada y verificar su contenido. Los ensayos automatizados
-en una LAN virtual comprueban la recuperación tras un reinicio y la denegación
-tras la revocación. Queda pendiente el ensayo con computadoras físicas distintas.
+catálogo la versión guardada y verificar su contenido. Si el guardado quedó
+incierto, `verify-save` permite comprobar el destino byte por byte tras
+reiniciar. Si el archivo difiere, queda intacto. Los ensayos automatizados en
+una LAN virtual comprueban la recuperación tras un reinicio y la denegación tras la revocación.
+Queda pendiente el ensayo con computadoras físicas distintas.
 [Procedimiento y criterios de aceptación](readiness.md)
 
 Tras confirmar el acuerdo, `export-authority` y `restore-authority` permiten al

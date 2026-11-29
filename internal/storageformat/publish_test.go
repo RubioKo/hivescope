@@ -201,7 +201,7 @@ func TestReopenRequiresBothFlushes(t *testing.T) {
 				return f.Sync()
 			}
 		}
-		err := snapshot.reopenPublication(bytes.NewReader(object), destination, state, flush("file"), flush("directory"))
+		err := snapshot.reopenPublication(bytes.NewReader(object), destination, state, openRestoreState, flush("file"), flush("directory"))
 		wantOrder := "file directory"
 		if failAt == "file" {
 			wantOrder = "file"

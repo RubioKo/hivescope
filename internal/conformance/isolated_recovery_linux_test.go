@@ -43,9 +43,41 @@ func TestIsolatedRecoveryRole(t *testing.T) {
 		runIsolatedProvider(t, role)
 	case "replacement":
 		runIsolatedReplacement(t)
+	case "unconfirmed-save":
+		stopAfterPublication(t)
 	default:
 		t.Fatal("unknown recovery role")
 	}
+}
+
+// End this replacement process after an authentic LAN restore, before the
+// success message or intent cleanup. This models lost confirmation; the
+// filesystem itself is not made to fail its final directory sync.
+func stopAfterPublication(t *testing.T) {
+	t.Helper()
+	file, err := os.Open("snapshot.hsrp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	passphrase := isolatedPassphrase(t, bufio.NewReader(os.Stdin))
+	defer clear(passphrase)
+	err = storageformat.WithRecoveryPackage(file, passphrase, func(pkg *storageformat.RecoveryPackage) error {
+		device, _, err := crypto.GenerateEd25519Key(rand.Reader)
+		if err != nil {
+			return err
+		}
+		const destination = "unconfirmed.bin"
+		state, err := storageformat.PrepareNewRestore(destination)
+		if err != nil {
+			return err
+		}
+		return lan.RecoverFileTo(t.Context(), pkg, device, destination, false, state)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Exit(75) // expected by the observer only at this point
 }
 
 func isolatedPassphrase(t *testing.T, input *bufio.Reader) []byte {
