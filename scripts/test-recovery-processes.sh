@@ -134,7 +134,7 @@ verify_on_full_disk() {
   local image="$root/observer/replacement.ext4" volume="$root/disk-volume"
   mkdir -m 0700 "$volume"
   fallocate -l 32M -- "$image"
-  mkfs.ext4 -q -F -m 0 "$image"
+  mkfs.ext4 -q -F -b 4096 -m 0 "$image"
 
   # The mount and its loop device disappear when this private namespace exits.
   # Disable delayed allocation so a failed write is observable during comparison.

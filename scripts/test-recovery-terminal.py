@@ -123,9 +123,10 @@ def check_partial_comparison(state, verify):
         names.add(data[offset:offset + length].rstrip(b"\0"))
         masks.append(mask)
         offset += length
-    if (len(names) != 1 or not names.pop().startswith(b"compare-") or masks[0] != create
+    if (len(names) != 1 or not next(iter(names)).startswith(b"compare-") or masks[0] != create
             or set(masks[1:-1]) != {modify} or masks[-1] != delete):
-        raise RuntimeError("expected the same partial comparison file to be created, written and removed")
+        raise RuntimeError(f"expected create/modify/delete for one comparison file; "
+                           f"observed {len(names)} names and masks {masks}")
 
 
 def verify_full_disk(binary, destination, state, verify):
@@ -137,14 +138,16 @@ def verify_full_disk(binary, destination, state, verify):
             or size != 4 * mib + 1 or space.total > 32 * mib or space.free < 8 * mib):
         raise RuntimeError("the disk-full trial requires its own small volume and the multi-block fixture")
     with tempfile.TemporaryFile(dir=state.parent) as ballast:
-        # Reserve real blocks. The first 4 MiB write can make progress before
-        # exhausting the ~1 MiB left on this private, size-limited filesystem.
+        # Make room for the complete first block. The last byte of the second
+        # block needs another filesystem block. A failed write need not have
+        # written any bytes itself for a real partial file to need cleanup.
         if os.fstat(ballast.fileno()).st_dev != device:
             raise RuntimeError("the ballast must share the destination's disposable volume")
-        os.posix_fallocate(ballast.fileno(), 0, space.free - mib)
+        first_block = size - 1
+        os.posix_fallocate(ballast.fileno(), 0, space.free - first_block)
         available = shutil.disk_usage(state).free
-        if not mib // 2 <= available <= mib:
-            raise RuntimeError("expected partial space for the first authenticated block")
+        if available != first_block:
+            raise RuntimeError(f"expected {first_block} bytes available for staging, got {available}")
         check_partial_comparison(state, verify)
     verify("confirmed")
     print("Verify-save disk-full trial passed: ENOSPC during comparison, partial temporary file removed, "
