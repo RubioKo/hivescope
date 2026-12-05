@@ -1,4 +1,4 @@
-<!-- docs-pair: roadmap; revision: 17 -->
+<!-- docs-pair: roadmap; revision: 18 -->
 
 [English](../en/roadmap.md) | [Español](roadmap.md) | [Índice](README.md)
 
@@ -43,7 +43,9 @@ incierto, `verify-save` permite comprobar el destino byte por byte tras
 reiniciar. Si el archivo difiere, queda intacto. Los ensayos automatizados en
 una LAN virtual comprueban la recuperación tras un reinicio, el reintento de
 `verify-save` cuando el proveedor se desconecta durante la transferencia y la
-denegación tras la revocación.
+denegación tras la revocación. Si el proveedor confirma la revocación entre
+el corte y el reintento, el mismo comando debe recibir cero bytes de contenido
+del catálogo y conservar tanto el archivo local como su registro de recuperación.
 Queda pendiente el ensayo con computadoras físicas distintas.
 [Procedimiento y criterios de aceptación](readiness.md)
 

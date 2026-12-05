@@ -178,6 +178,9 @@ func verifySaveResult(err error) error {
 	if errors.Is(err, storageformat.ErrDestinationDiffers) {
 		return errors.New("destination differs from the verified version. The file was preserved. Choose a new destination for recovery")
 	}
+	if errors.Is(err, lan.ErrCatalogDeniedWithoutContent) {
+		return fmt.Errorf("save remains unconfirmed (the %w). Check the recovery grant", lan.ErrCatalogDeniedWithoutContent)
+	}
 	if err != nil {
 		cause := recoveryError(err, "check the original package, destination, restore attempt directory and provider")
 		return fmt.Errorf("save remains unconfirmed (%w)", cause)

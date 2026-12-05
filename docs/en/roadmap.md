@@ -1,4 +1,4 @@
-<!-- docs-pair: roadmap; revision: 17 -->
+<!-- docs-pair: roadmap; revision: 18 -->
 
 [English](roadmap.md) | [Español](../es/roadmap.md) | [Index](README.md)
 
@@ -39,6 +39,9 @@ contents. If the final save was uncertain, `verify-save` can confirm the
 existing destination byte for byte after restart. A differing file remains intact.
 The automated virtual LAN trials cover recovery after restart, retrying
 `verify-save` after a provider disconnects during transfer, and refusal after revocation.
+If the provider confirms revocation between the cut and the retry, the same
+command must receive zero bytes of catalog content and preserve the local
+file and its restore record.
 A trial on separate physical computers is pending.
 [Trial procedure and acceptance record](readiness.md)
 

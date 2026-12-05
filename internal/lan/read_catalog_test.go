@@ -8,6 +8,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
+	"io"
 	"testing"
 	"testing/iotest"
 
@@ -62,23 +63,38 @@ func TestReceiveCatalogBoundaries(t *testing.T) {
 		}
 	}
 	for name, wire := range map[string][]byte{
-		"too small":         declared(catalogMinSize - 1),
-		"too large":         declared(catalogMaxSize + 1),
-		"short DATA":        packet(declared(catalogMinSize+1), data, end),
-		"missing END":       packet(declared(catalogMinSize), data),
-		"trailing frame":    packet(declared(catalogMinSize), data, end, end),
-		"denial with data":  packet(denied, data),
-		"error during read": packet(declared(catalogMinSize), denied),
+		"too small":        declared(catalogMinSize - 1),
+		"too large":        declared(catalogMaxSize + 1),
+		"short DATA":       packet(declared(catalogMinSize+1), data, end),
+		"missing END":      packet(declared(catalogMinSize), data),
+		"trailing frame":   packet(declared(catalogMinSize), data, end, end),
+		"denial with data": packet(denied, data),
 	} {
 		t.Run(name, func(t *testing.T) {
 			got, err := receiveCatalog(bytes.NewReader(wire))
-			if got != nil || err == nil {
-				t.Fatal("incomplete or invalid response exposed catalog bytes")
+			if got != nil || err == nil || errors.Is(err, ErrCatalogDeniedWithoutContent) {
+				t.Fatalf("expected an invalid catalog response, got bytes=%d, err=%v", len(got), err)
 			}
 		})
 	}
-	if got, err := receiveCatalog(bytes.NewReader(denied)); got != nil || !errors.Is(err, ErrReadDenied) {
+	if got, err := receiveCatalog(bytes.NewReader(denied)); got != nil ||
+		!errors.Is(err, ErrCatalogDeniedWithoutContent) || !errors.Is(err, ErrReadDenied) {
 		t.Fatalf("authenticated denial: bytes=%d, err=%v", len(got), err)
+	}
+	for name, wire := range map[string][]byte{
+		"denied after size": packet(declared(catalogMinSize), denied),
+		"denied after DATA": packet(declared(catalogMinSize), data, denied),
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := receiveCatalog(bytes.NewReader(wire))
+			if got != nil || !errors.Is(err, ErrReadDenied) || errors.Is(err, ErrCatalogDeniedWithoutContent) {
+				t.Fatalf("expected a denial during transfer, got bytes=%d, err=%v", len(got), err)
+			}
+		})
+	}
+	reset := io.MultiReader(bytes.NewReader(denied), iotest.ErrReader(io.ErrUnexpectedEOF))
+	if got, err := receiveCatalog(reset); got != nil || !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Fatalf("expected an interrupted denial, got bytes=%d, err=%v", len(got), err)
 	}
 }
 

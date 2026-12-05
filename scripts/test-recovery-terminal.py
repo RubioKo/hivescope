@@ -121,12 +121,17 @@ def verify_retained_save(binary, passphrase, mode):
             reported.append("unconfirmed")
         if status != (0 if expected == "confirmed" else 1) or reported != [expected]:
             raise trial_failure(f"expected only the {expected} save outcome", status, output, passphrase)
+        expect_denial = mode == "verify-revoked"
+        denied = b"the provider denied the read" in output
+        empty_catalog = b"the provider denied the read and sent 0 catalog content bytes" in output
+        if denied != expect_denial or empty_catalog != expect_denial:
+            raise trial_failure("unexpected catalog denial evidence", status, output, passphrase)
         if file_snapshot(destination) != before:
             raise RuntimeError(f"{expected} verification changed the destination")
         if list(state.iterdir()) != [intent] or file_snapshot(intent) != original_intent:
             raise RuntimeError(f"{expected} verification changed the restore record or left temporary files")
 
-    if mode == "verify-disconnected":
+    if mode in ("verify-disconnected", "verify-revoked"):
         verify("unconfirmed")
         return
     if mode == "verify-reconnected":
@@ -152,7 +157,7 @@ def main():
     passphrase = sys.stdin.buffer.readline().removesuffix(b"\n")
     if not passphrase:
         raise RuntimeError("missing synthetic passphrase")
-    if len(sys.argv) == 3 and sys.argv[2] in ("verify-save", "verify-disconnected", "verify-reconnected"):
+    if len(sys.argv) == 3 and sys.argv[2] in ("verify-save", "verify-disconnected", "verify-reconnected", "verify-revoked"):
         verify_retained_save(binary, passphrase, sys.argv[2])
         return
     if sys.argv[2:] == ["trial"]:

@@ -23,6 +23,10 @@ const (
 	catalogMaxSize = 497
 )
 
+// ErrCatalogDeniedWithoutContent means the entire catalog response to the
+// signed proof was DENIED followed by EOF. It also matches ErrReadDenied.
+var ErrCatalogDeniedWithoutContent = fmt.Errorf("%w and sent 0 catalog content bytes", ErrReadDenied)
+
 // ReadCatalog uses the unlocked package to authorize one catalog read on a
 // pinned connection. Only a complete, locally verified catalog yields a snapshot.
 func ReadCatalog(ctx context.Context, pkg *storageformat.RecoveryPackage, device crypto.PrivKey) (*storageformat.Snapshot, error) {
@@ -108,6 +112,9 @@ func readSealedSize(r io.Reader) (uint64, error) {
 
 func receiveCatalog(r io.Reader) ([]byte, error) {
 	size, err := readSealedSize(r)
+	if err == ErrReadDenied {
+		return nil, ErrCatalogDeniedWithoutContent
+	}
 	if err != nil {
 		return nil, err
 	}

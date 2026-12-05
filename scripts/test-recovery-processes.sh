@@ -130,9 +130,10 @@ compare_restored() {
 }
 
 interrupt_save_verification() {
-  local root=$1 provider_uid=$2 replacement_uid=$3
-  local provider="$root/provider" replacement="$root/replacement" observer="$root/observer"
-  local provider_log="$observer/disconnect-provider.log" reader_log="$observer/disconnect-reader.log"
+  local root=$1 provider_uid=$2 replacement_uid=$3 replacement=$4
+  local provider="$root/provider" observer="$root/observer"
+  local provider_log="$observer/${replacement##*/}-disconnect-provider.log"
+  local reader_log="$observer/${replacement##*/}-disconnect-reader.log"
   as_identity "$provider_uid" "$provider_uid" "$provider" mkfifo -m 0600 disconnect.control
   start_provider disconnecting-provider "$provider_uid" "$provider" "$provider_log"
 
@@ -279,7 +280,19 @@ run_case() {
   fi
   if [[ "$name" == cli ]]; then
     local log="$observer/serve.log" session="$root/keyring-session"
-    interrupt_save_verification "$root" "$provider_uid" "$replacement_uid"
+    interrupt_save_verification "$root" "$provider_uid" "$replacement_uid" "$replacement"
+
+    # Keep a separate interrupted attempt untouched until revocation is confirmed.
+    local revoked_reader="$root/revoked-reader" revoked_record
+    sudo -n install -d -m 0700 -o "$replacement_uid" -g "$replacement_uid" "$revoked_reader"
+    as_identity "$replacement_uid" "$replacement_uid" "$replacement" cp -- snapshot.hsrp "$revoked_reader/"
+    interrupt_save_verification "$root" "$provider_uid" "$replacement_uid" "$revoked_reader"
+    revoked_record=$(as_identity "$replacement_uid" "$replacement_uid" "$revoked_reader" sh -ec '
+      set -- .hivescope-restore-*/restore-v1
+      test "$#" -eq 1
+      test -f "$1"
+      printf "%s\n" "$1"')
+    as_identity "$replacement_uid" "$replacement_uid" "$revoked_reader" cat -- "$revoked_record" >"$observer/restore-before-revocation"
     sudo -n install -d -m 0700 -o "$provider_uid" -g "$provider_uid" "$session"
     as_identity "$provider_uid" "$provider_uid" "$session" mkdir -m 0700 runtime
     mkfifo -m 0600 "$observer/serve.input"
@@ -336,6 +349,12 @@ run_case() {
         revoke_restored_authority "$admin_uid" "$root" pending.grant 3>&- 4>&- | grep -Fx 'Revocation confirmed.'
         printf 'restart\n' >&3
         wait_for_line "$provider_pid" 'Serve CLI restarted.' "$log"
+        as_identity "$replacement_uid" "$replacement_uid" "$revoked_reader" python3 -I \
+          "$work/test-recovery-terminal.py" "$work/hivescope" verify-revoked <"$observer/passphrase" 3>&- 4>&-
+        as_identity "$replacement_uid" "$replacement_uid" "$revoked_reader" cat -- "$revoked_record" 3>&- 4>&- |
+          cmp -- "$observer/restore-before-revocation" -
+        compare_restored "$replacement_uid" "$revoked_reader" "$observer/reference.bin" unconfirmed.bin 3>&- 4>&-
+        printf 'Verify-save revoked retry passed: catalog DENIED with 0 content bytes, save unconfirmed, %d destination bytes and original restore-v1 preserved.\n' "$bytes"
         printf 'revoked\n' >&4
       } 4>"$observer/trial.input"
       if ! wait "$replacement_pid"; then

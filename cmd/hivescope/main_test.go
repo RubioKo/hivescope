@@ -51,10 +51,15 @@ func TestVerifySaveDistinguishesConflictFromUnavailableEvidence(t *testing.T) {
 		{storageformat.ErrDestinationDiffers, "destination differs from the verified version"},
 		{storageformat.ErrPublicationUncertain, "save remains unconfirmed"},
 		{errors.Join(storageformat.ErrPublicationUncertain, lan.ErrReadDenied), "the provider denied the read"},
+		{errors.Join(storageformat.ErrPublicationUncertain, lan.ErrCatalogDeniedWithoutContent), "save remains unconfirmed (the provider denied the read and sent 0 catalog content bytes)"},
 		{lan.ErrProviderIdentity, "the provider identity differs"},
 	} {
-		if err := verifySaveResult(tc.err); err == nil || !strings.Contains(err.Error(), tc.want) {
+		err := verifySaveResult(tc.err)
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Fatalf("result for %v: %v", tc.err, err)
+		}
+		if strings.Contains(err.Error(), "0 catalog content bytes") != errors.Is(tc.err, lan.ErrCatalogDeniedWithoutContent) {
+			t.Fatalf("incorrect catalog byte evidence for %v: %v", tc.err, err)
 		}
 	}
 }
