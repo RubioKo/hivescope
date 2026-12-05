@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-only
-# Run on Linux with noninteractive sudo, iproute2, setpriv, Python 3 and GNOME Secret Service.
+# Run on Linux with noninteractive sudo, iproute2, util-linux, e2fsprogs, Python 3 and GNOME Secret Service.
 set -euo pipefail
 umask 077
 
@@ -127,6 +127,38 @@ finish_provider() {
 compare_restored() {
   local uid=$1 profile=$2 reference=$3 filename=${4:-restored.bin}
   as_identity "$uid" "$uid" "$profile" cat -- "$filename" | cmp -- "$reference" -
+}
+
+verify_on_full_disk() {
+  local root=$1 uid=$2
+  local image="$root/observer/replacement.ext4" volume="$root/disk-volume"
+  mkdir -m 0700 "$volume"
+  fallocate -l 32M -- "$image"
+  mkfs.ext4 -q -F -m 0 "$image"
+
+  # The mount and its loop device disappear when this private namespace exits.
+  # Disable delayed allocation so a failed write is observable during comparison.
+  sudo -n ip netns exec "$client_namespace" unshare --mount --propagation private \
+    bash -euo pipefail -c '
+      image=$1 volume=$2 root=$3 uid=$4 work=$5
+      mount -t ext4 -o loop,nodev,nosuid,noexec,nodelalloc "$image" "$volume"
+      install -d -m 0700 -o "$uid" -g "$uid" "$volume/reader"
+      cd "$volume/reader"
+      umask 077
+      reader=(setpriv --reuid="$uid" --regid="$uid" --clear-groups --no-new-privs
+              env -i PATH=/usr/bin:/bin HOME="$PWD" TMPDIR="$PWD")
+      "${reader[@]}" cp -- "$root/replacement/snapshot.hsrp" snapshot.hsrp
+      stopped=0
+      "${reader[@]}" env HIVESCOPE_RECOVERY_ROLE=unconfirmed-save "$work/conformance.test" \
+        -test.run "^TestIsolatedRecoveryRole$" -test.timeout 40s <"$root/observer/passphrase" >&2 || stopped=$?
+      if [[ "$stopped" != 75 ]]; then
+        echo "The disk trial did not reach the unconfirmed publication checkpoint." >&2
+        exit 1
+      fi
+      "${reader[@]}" python3 -I "$work/test-recovery-terminal.py" "$work/hivescope" verify-disk-full \
+        <"$root/observer/passphrase" >&2
+      "${reader[@]}" cat -- unconfirmed.bin
+    ' disk-trial "$image" "$volume" "$root" "$uid" "$work" | cmp -- "$root/observer/reference.bin" -
 }
 
 interrupt_save_verification() {
@@ -310,6 +342,8 @@ run_case() {
         "$work/test-recovery-terminal.py" "$work/hivescope" verify-reconnected <"$observer/passphrase" 3>&-
       compare_restored "$replacement_uid" "$replacement" "$observer/reference.bin" unconfirmed.bin 3>&-
       printf 'Verify-save disconnect trial passed: partial object read left the save unconfirmed, destination and intent intact; the same command confirmed %d bytes after reconnection.\n' "$bytes"
+
+      verify_on_full_disk "$root" "$replacement_uid" 3>&-
 
       as_identity "$replacement_uid" "$replacement_uid" "$replacement" python3 -I \
         "$work/test-recovery-terminal.py" "$work/hivescope" <"$observer/passphrase" 3>&-

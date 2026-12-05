@@ -5,12 +5,33 @@
 package storageformat
 
 import (
+	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/iotest"
 
 	"golang.org/x/sys/unix"
 )
+
+func TestStagingWriteIdentifiesOnlyLocalSpaceFailure(t *testing.T) {
+	snapshot, sealed := publicationVector(t)
+	full, err := os.OpenFile("/dev/full", os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer full.Close()
+	var writeErr *StagingWriteError
+	err = snapshot.decryptObject(bytes.NewReader(sealed), full)
+	if !errors.As(err, &writeErr) || !errors.Is(writeErr, unix.ENOSPC) {
+		t.Fatalf("local write to the full device: %v", err)
+	}
+	err = snapshot.decryptObject(iotest.ErrReader(unix.ENOSPC), full)
+	if !errors.Is(err, unix.ENOSPC) || errors.As(err, &writeErr) {
+		t.Fatalf("read failure mislabeled as a staging write: %v", err)
+	}
+}
 
 func TestCLIReopenRequiresPrivateSiblingAttempt(t *testing.T) {
 	root := t.TempDir()

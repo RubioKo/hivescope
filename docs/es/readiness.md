@@ -1,4 +1,4 @@
-<!-- docs-pair: readiness; revision: 36 -->
+<!-- docs-pair: readiness; revision: 37 -->
 
 [English](../en/readiness.md) | [Español](readiness.md) | [Índice](README.md)
 
@@ -825,7 +825,18 @@ antes de reintentar. Repite `verify-save` con el mismo paquete, el mismo
 destino y el mismo directorio del intento. El comando debe informar de la
 denegación, recibir cero bytes de contenido del catálogo y dejar el guardado
 sin confirmar. El archivo de destino y `restore-v1` deben conservar su
-contenido, su identidad y su fecha de modificación. Un corte eléctrico
+contenido, su identidad y su fecha de modificación.
+
+Para probar el disco lleno (M1-08), mantén el proveedor accesible y el
+permiso vigente. En el equipo de reemplazo, coloca el destino y el directorio
+del intento en un volumen desechable. Reserva espacio allí con un archivo
+de relleno para que el volumen se llene mientras `verify-save` escribe su
+archivo privado de comparación. El comando debe dejar el guardado sin
+confirmar, eliminar el temporal incompleto y conservar el contenido, la
+identidad y la fecha de modificación del destino y de `restore-v1`. Elimina
+el archivo de relleno para liberar espacio y repite el mismo comando con las
+rutas originales. Debe confirmar los 4.194.305 bytes. La cuota de
+almacenamiento del proveedor se aplica a las subidas. Un corte eléctrico
 físico requiere una prueba aparte.
 [Ensayo en LAN virtual](../../scripts/test-recovery-processes.sh)
 

@@ -1,4 +1,4 @@
-<!-- docs-pair: roadmap; revision: 18 -->
+<!-- docs-pair: roadmap; revision: 19 -->
 
 [English](roadmap.md) | [Español](../es/roadmap.md) | [Index](README.md)
 
@@ -41,7 +41,9 @@ The automated virtual LAN trials cover recovery after restart, retrying
 `verify-save` after a provider disconnects during transfer, and refusal after revocation.
 If the provider confirms revocation between the cut and the retry, the same
 command must receive zero bytes of catalog content and preserve the local
-file and its restore record.
+file and its restore record. If the replacement volume fills during
+verification, the CLI must remove the partial comparison file, preserve the
+destination and restore record, and confirm the save on retry once space is free.
 A trial on separate physical computers is pending.
 [Trial procedure and acceptance record](readiness.md)
 

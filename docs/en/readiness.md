@@ -1,4 +1,4 @@
-<!-- docs-pair: readiness; revision: 36 -->
+<!-- docs-pair: readiness; revision: 37 -->
 
 [English](readiness.md) | [Español](../es/readiness.md) | [Index](README.md)
 
@@ -766,8 +766,18 @@ read grant and wait for `Revocation confirmed.` before retrying. Repeat
 `verify-save` with the same package, destination and attempt directory.
 The retry must report a denied read, receive zero bytes of catalog content
 and leave the save unconfirmed. The destination and `restore-v1` must
-retain their contents, file identities and modification times. Physical
-power loss requires a separate trial.
+retain their contents, file identities and modification times.
+
+For the full-disk case (M1-08), keep the provider reachable and the grant
+active. On the replacement device, place the destination and attempt
+directory on a disposable volume. Allocate a filler file there so the
+volume runs out of space while `verify-save` writes its private comparison
+file. The command must leave the save unconfirmed, remove the partial
+temporary file and preserve the contents, identities and modification times
+of both the destination and `restore-v1`. Remove the filler file to free
+space, then repeat the same command with the original paths. It must confirm
+all 4,194,305 bytes. The provider's storage quota applies to uploads.
+Physical power loss requires a separate trial.
 [Virtual LAN rehearsal](../../scripts/test-recovery-processes.sh)
 
 In the five-byte test the process that saved the file has exited. Reopening

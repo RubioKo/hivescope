@@ -18,6 +18,20 @@ import (
 
 const blockSize = 4 << 20
 
+// StagingWriteError records a local write failure after a block authenticated.
+// Its diagnostic omits the private staging path. Unwrap retains the native error.
+type StagingWriteError struct{ Err error }
+
+func (e *StagingWriteError) Error() string {
+	var pathErr *os.PathError
+	if errors.As(e.Err, &pathErr) {
+		return pathErr.Err.Error()
+	}
+	return e.Err.Error()
+}
+
+func (e *StagingWriteError) Unwrap() error { return e.Err }
+
 // MaxSnapshotSize is the v1 limit for the original file, before encryption.
 const MaxSnapshotSize = 64 << 20
 
@@ -111,7 +125,7 @@ func (s *Snapshot) decryptObject(src io.Reader, staged *os.File) error {
 			return fmt.Errorf("authenticate block %d: %w", index, err)
 		}
 		if _, err := staged.Write(plain); err != nil {
-			return fmt.Errorf("stage block %d: %w", index, err)
+			return fmt.Errorf("stage block %d: %w", index, &StagingWriteError{Err: err})
 		}
 		remaining -= n
 		if remaining == 0 {
