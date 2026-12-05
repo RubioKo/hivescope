@@ -1,4 +1,4 @@
-<!-- docs-pair: roadmap; revision: 18 -->
+<!-- docs-pair: roadmap; revision: 19 -->
 
 [English](../en/roadmap.md) | [Español](roadmap.md) | [Índice](README.md)
 
@@ -46,6 +46,9 @@ una LAN virtual comprueban la recuperación tras un reinicio, el reintento de
 denegación tras la revocación. Si el proveedor confirma la revocación entre
 el corte y el reintento, el mismo comando debe recibir cero bytes de contenido
 del catálogo y conservar tanto el archivo local como su registro de recuperación.
+Si el disco del equipo de reemplazo se llena durante la verificación, la CLI
+debe eliminar el temporal incompleto, conservar el destino y su registro, y
+confirmar el guardado al reintentar después de liberar espacio.
 Queda pendiente el ensayo con computadoras físicas distintas.
 [Procedimiento y criterios de aceptación](readiness.md)
 

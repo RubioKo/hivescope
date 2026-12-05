@@ -1,13 +1,17 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Exercise the built recovery command on a Linux terminal with synthetic inputs."""
 
+import ctypes
 import fcntl
 import os
 from pathlib import Path
 import select
+import shutil
 import signal
+import struct
 import subprocess
 import sys
+import tempfile
 import termios
 import time
 
@@ -92,6 +96,64 @@ def run_at_terminal(binary, destination, passphrase, *, package="snapshot.hsrp",
     return status, b"File recovered." in output
 
 
+def check_partial_comparison(state, verify):
+    # Queue filesystem events across the entire CLI run. A short-lived partial
+    # file can be created and removed before a polling observer sees it.
+    modify, create, delete = 0x02, 0x100, 0x200  # Linux inotify masks
+    libc = ctypes.CDLL(None, use_errno=True)
+    fd = libc.inotify_init1(os.O_CLOEXEC | os.O_NONBLOCK)
+    if fd < 0:
+        raise OSError(ctypes.get_errno(), "could not open inotify")
+    try:
+        if libc.inotify_add_watch(fd, os.fsencode(state), create | modify | delete) < 0:
+            raise OSError(ctypes.get_errno(), "could not watch the restore directory")
+        verify("unconfirmed")
+        if not select.select([fd], [], [], 0)[0]:
+            raise RuntimeError("the failed verification produced no comparison-file events")
+        data = os.read(fd, 65536)
+    finally:
+        os.close(fd)
+
+    header = struct.Struct("=iIII")  # struct inotify_event, followed by a padded name
+    names, masks = set(), []
+    offset = 0
+    while offset < len(data):
+        _, mask, _, length = header.unpack_from(data, offset)
+        offset += header.size
+        names.add(data[offset:offset + length].rstrip(b"\0"))
+        masks.append(mask)
+        offset += length
+    if (len(names) != 1 or not next(iter(names)).startswith(b"compare-") or masks[0] != create
+            or set(masks[1:-1]) != {modify} or masks[-1] != delete):
+        raise RuntimeError(f"expected create/modify/delete for one comparison file; "
+                           f"observed {len(names)} names and masks {masks}")
+
+
+def verify_full_disk(binary, destination, state, verify):
+    mib = 1024 * 1024
+    size = destination.stat().st_size
+    device = destination.stat().st_dev
+    space = shutil.disk_usage(state)
+    if (device in (os.stat("/").st_dev, os.stat(binary).st_dev) or state.stat().st_dev != device
+            or size != 4 * mib + 1 or space.total > 32 * mib or space.free < 8 * mib):
+        raise RuntimeError("the disk-full trial requires its own small volume and the multi-block fixture")
+    with tempfile.TemporaryFile(dir=state.parent) as ballast:
+        # Make room for the complete first block. The last byte of the second
+        # block needs another filesystem block. A failed write need not have
+        # written any bytes itself for a real partial file to need cleanup.
+        if os.fstat(ballast.fileno()).st_dev != device:
+            raise RuntimeError("the ballast must share the destination's disposable volume")
+        first_block = size - 1
+        os.posix_fallocate(ballast.fileno(), 0, space.free - first_block)
+        available = shutil.disk_usage(state).free
+        if available != first_block:
+            raise RuntimeError(f"expected {first_block} bytes available for staging, got {available}")
+        check_partial_comparison(state, verify)
+    verify("confirmed")
+    print("Verify-save disk-full trial passed: ENOSPC during comparison, partial temporary file removed, "
+          f"destination and restore-v1 intact; same command confirmed {size} bytes after freeing space.", flush=True)
+
+
 def verify_retained_save(binary, passphrase, mode):
     destination = Path("unconfirmed.bin")
     state, = Path(".").glob(".hivescope-restore-*")
@@ -126,6 +188,9 @@ def verify_retained_save(binary, passphrase, mode):
         empty_catalog = b"the provider denied the read and sent 0 catalog content bytes" in output
         if denied != expect_denial or empty_catalog != expect_denial:
             raise trial_failure("unexpected catalog denial evidence", status, output, passphrase)
+        space_error = b"could not write the comparison file: no space left on device" in output
+        if space_error != (mode == "verify-disk-full" and expected == "unconfirmed"):
+            raise trial_failure("unexpected comparison-file disk-space result", status, output, passphrase)
         if file_snapshot(destination) != before:
             raise RuntimeError(f"{expected} verification changed the destination")
         if list(state.iterdir()) != [intent] or file_snapshot(intent) != original_intent:
@@ -136,6 +201,9 @@ def verify_retained_save(binary, passphrase, mode):
         return
     if mode == "verify-reconnected":
         verify("confirmed")
+        return
+    if mode == "verify-disk-full":
+        verify_full_disk(binary, destination, state, verify)
         return
 
     # The file has one byte in the second authenticated block. A length-only
@@ -157,7 +225,9 @@ def main():
     passphrase = sys.stdin.buffer.readline().removesuffix(b"\n")
     if not passphrase:
         raise RuntimeError("missing synthetic passphrase")
-    if len(sys.argv) == 3 and sys.argv[2] in ("verify-save", "verify-disconnected", "verify-reconnected", "verify-revoked"):
+    if len(sys.argv) == 3 and sys.argv[2] in (
+        "verify-save", "verify-disconnected", "verify-reconnected", "verify-revoked", "verify-disk-full",
+    ):
         verify_retained_save(binary, passphrase, sys.argv[2])
         return
     if sys.argv[2:] == ["trial"]:

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/RubioKo/hivescope/internal/lan"
@@ -61,6 +62,20 @@ func TestVerifySaveDistinguishesConflictFromUnavailableEvidence(t *testing.T) {
 		if strings.Contains(err.Error(), "0 catalog content bytes") != errors.Is(tc.err, lan.ErrCatalogDeniedWithoutContent) {
 			t.Fatalf("incorrect catalog byte evidence for %v: %v", tc.err, err)
 		}
+	}
+}
+
+func TestVerifySaveReportsFullComparisonWrite(t *testing.T) {
+	native := &os.PathError{Op: "write", Path: "private-synthetic-path", Err: syscall.ENOSPC}
+	result := verifySaveResult(errors.Join(storageformat.ErrPublicationUncertain, &storageformat.StagingWriteError{Err: native}))
+	want := "save remains unconfirmed (could not write the comparison file: " + syscall.ENOSPC.Error() + ")"
+	if result == nil || result.Error() != want || !errors.Is(result, syscall.ENOSPC) {
+		t.Fatalf("expected a path-free local write diagnostic, got %v", result)
+	}
+	// A full volume during any other operation does not establish that a
+	// verified block reached the comparison file.
+	if result := verifySaveResult(native); result == nil || strings.Contains(result.Error(), "write the comparison file") {
+		t.Fatalf("unclassified error misreported as a comparison write: %v", result)
 	}
 }
 

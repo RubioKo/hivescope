@@ -181,6 +181,10 @@ func verifySaveResult(err error) error {
 	if errors.Is(err, lan.ErrCatalogDeniedWithoutContent) {
 		return fmt.Errorf("save remains unconfirmed (the %w). Check the recovery grant", lan.ErrCatalogDeniedWithoutContent)
 	}
+	var stageErr *storageformat.StagingWriteError
+	if errors.As(err, &stageErr) {
+		return fmt.Errorf("save remains unconfirmed (could not write the comparison file: %w)", stageErr)
+	}
 	if err != nil {
 		cause := recoveryError(err, "check the original package, destination, restore attempt directory and provider")
 		return fmt.Errorf("save remains unconfirmed (%w)", cause)
