@@ -1,4 +1,4 @@
-<!-- docs-pair: readiness; revision: 35 -->
+<!-- docs-pair: readiness; revision: 36 -->
 
 [English](readiness.md) | [Español](../es/readiness.md) | [Index](README.md)
 
@@ -758,8 +758,16 @@ a 4,194,305-byte file. One fresh CLI process must preserve a file whose final
 byte was changed. Another must confirm the original bytes. The rehearsal also
 disconnects the provider during the encrypted object transfer. The command
 must leave the save unconfirmed and preserve both the destination file and
-its `restore-v1` record. After reconnection, the same command must confirm
-all 4,194,305 bytes. Physical power loss requires a separate trial.
+its `restore-v1` record. If the read grant is still active when the provider
+reconnects, the same command must confirm all 4,194,305 bytes.
+
+For the revocation case, reconnect the provider after the cut, revoke the
+read grant and wait for `Revocation confirmed.` before retrying. Repeat
+`verify-save` with the same package, destination and attempt directory.
+The retry must report a denied read, receive zero bytes of catalog content
+and leave the save unconfirmed. The destination and `restore-v1` must
+retain their contents, file identities and modification times. Physical
+power loss requires a separate trial.
 [Virtual LAN rehearsal](../../scripts/test-recovery-processes.sh)
 
 In the five-byte test the process that saved the file has exited. Reopening

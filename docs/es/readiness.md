@@ -1,4 +1,4 @@
-<!-- docs-pair: readiness; revision: 35 -->
+<!-- docs-pair: readiness; revision: 36 -->
 
 [English](../en/readiness.md) | [Español](readiness.md) | [Índice](README.md)
 
@@ -816,8 +816,17 @@ debe preservar el archivo con su último byte modificado. Otra debe confirmar
 los bytes originales. El ensayo también desconecta al proveedor durante la
 transferencia del objeto cifrado. El comando debe dejar el guardado sin
 confirmar y conservar tanto el archivo de destino como su registro
-`restore-v1`. Al reconectar al proveedor, el mismo comando debe confirmar
-los 4.194.305 bytes. Un corte eléctrico físico requiere una prueba aparte.
+`restore-v1`. Si el permiso de lectura sigue vigente al reconectar al
+proveedor, el mismo comando debe confirmar los 4.194.305 bytes.
+
+Para probar la revocación, reconecta al proveedor después del corte,
+revoca el permiso de lectura y espera el mensaje `Revocation confirmed.`
+antes de reintentar. Repite `verify-save` con el mismo paquete, el mismo
+destino y el mismo directorio del intento. El comando debe informar de la
+denegación, recibir cero bytes de contenido del catálogo y dejar el guardado
+sin confirmar. El archivo de destino y `restore-v1` deben conservar su
+contenido, su identidad y su fecha de modificación. Un corte eléctrico
+físico requiere una prueba aparte.
 [Ensayo en LAN virtual](../../scripts/test-recovery-processes.sh)
 
 En la prueba de cinco bytes ya terminó el proceso que guardó el archivo. Al
