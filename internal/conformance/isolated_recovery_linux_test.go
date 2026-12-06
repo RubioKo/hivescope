@@ -37,12 +37,14 @@ func TestIsolatedRecoveryRole(t *testing.T) {
 		provisionIsolatedPeers(t, "owner", "provider")
 	case "owner":
 		runIsolatedOwner(t, string(isolatedPassphrase(t, bufio.NewReader(os.Stdin))))
+	case "expiry-writer":
+		requireExpiredReservationDenied(t)
 	case "revoking-owner", "initialized-owner", "stale-grant-owner":
 		runIsolatedRevokingOwner(t, role)
 	case "provider", "reopened-provider", "revoked-provider", "disconnecting-provider":
 		runIsolatedProvider(t, role)
-	case "replacement":
-		runIsolatedReplacement(t)
+	case "replacement", "expiry-reader":
+		runIsolatedReplacement(t, role)
 	case "unconfirmed-save":
 		stopAfterPublication(t)
 	default:
@@ -89,7 +91,7 @@ func isolatedPassphrase(t *testing.T, input *bufio.Reader) []byte {
 	return bytes.Clone(line[:len(line)-1])
 }
 
-func runIsolatedReplacement(t *testing.T) {
+func runIsolatedReplacement(t *testing.T, role string) {
 	entries, err := os.ReadDir(".")
 	if err != nil {
 		t.Fatal(err)
@@ -149,11 +151,15 @@ func runIsolatedReplacement(t *testing.T) {
 			return err
 		}
 		fmt.Println("HiveScope replacement recovered")
-		// The observer compares the saved bytes, waits for the revocation
-		// acknowledgment and starts a fresh provider before sending this line.
+		// The observer compares the saved bytes and signals the specific reason
+		// these same proofs should now fail on the pinned provider.
+		expected := "revoked\n"
+		if role == "expiry-reader" {
+			expected = "closed\n"
+		}
 		notice, err := input.ReadSlice('\n')
-		if err != nil || string(notice) != "revoked\n" {
-			return errors.New("expected the observer's signal after provider restart")
+		if err != nil || string(notice) != expected {
+			return fmt.Errorf("expected observer signal %q", expected)
 		}
 		raw, err := public.Raw()
 		if err != nil {
@@ -173,6 +179,9 @@ func runIsolatedReplacement(t *testing.T) {
 		}
 		if !os.SameFile(before, after) {
 			return errors.New("denied recovery replaced the saved file")
+		}
+		if role == "expiry-reader" {
+			fmt.Println("Agreement closed: catalog and object denied with zero content bytes.")
 		}
 		return nil
 	})

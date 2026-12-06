@@ -21,7 +21,7 @@ func (p *ReadProvider) beginPut(peer [32]byte, request []byte) (*grantstore.PutW
 	if len(request) != 81 || (request[80] != catalogKind && request[80] != objectKind) {
 		return nil, state, 1
 	}
-	now := time.Now()
+	now := p.policyTime()
 	ref := [80]byte(request[:80])
 	if code := p.checkUploadReference(ref, now); code != 0 {
 		return nil, state, code

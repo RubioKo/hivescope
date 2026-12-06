@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/netip"
 	"os"
@@ -172,6 +173,34 @@ func runIsolatedOwner(t *testing.T, passphrase string) {
 	if err := os.WriteFile("snapshot.hsrp", export, 0600); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// Request a fresh pair under the same enrollment that successfully published
+// the original. Replaying a committed request would return its old receipt.
+func requireExpiredReservationDenied(t *testing.T) {
+	t.Helper()
+	var owner ownerEnrollment
+	readIsolatedEnrollment(t, &owner)
+	a := owner.Agreement
+	source := []byte("trial")
+	snapshot, err := storageformat.SealSnapshot(bytes.NewReader(source), uint64(len(source)), "trial.bin", io.Discard,
+		a.FolderID, a.AgreementID, randomTestKey(), randomTestKey())
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest, err := lan.NewUploadManifest(a.ProviderKey, testPublicKey(owner.UploaderSeed), a.FolderID, a.AgreementID, randomTestID(),
+		lan.UploadItem{Locator: snapshot.ObjectLocator, Size: snapshot.ObjectSize, Digest: snapshot.ObjectDigest},
+		lan.UploadItem{Locator: snapshot.CatalogContext.CatalogLocator, Size: uint64(len(snapshot.Catalog)), Digest: sha256.Sum256(snapshot.Catalog)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	endpoint := netip.MustParseAddrPort(isolatedRecoveryAddress)
+	uploader := testPeerIdentity(t, owner.UploaderSeed)
+	state, err := lan.SubmitReservation(t.Context(), endpoint, a.ProviderKey, uploader, manifest)
+	if !errors.Is(err, lan.ErrUploadDenied) || state != (grantstore.UploadState{}) {
+		t.Fatalf("expected DENIED for a new reservation at expiry: state=%d err=%v", state.Code, err)
+	}
+	fmt.Println("Expired agreement denied a fresh reservation.")
 }
 
 func runIsolatedRevokingOwner(t *testing.T, role string) {

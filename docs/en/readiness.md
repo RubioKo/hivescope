@@ -1,4 +1,4 @@
-<!-- docs-pair: readiness; revision: 37 -->
+<!-- docs-pair: readiness; revision: 38 -->
 
 [English](readiness.md) | [Español](../es/readiness.md) | [Index](README.md)
 
@@ -427,7 +427,7 @@ The physical LAN trial still needs a separate replacement computer.
 | M1-07 | Interrupt before and after each publication boundary in the persistence contract. Remove or corrupt a committed file in a disposable copy. | Each restart returns the specified visibility, accounting and receipt. A damaged committed copy reports unavailable. Record process interruptions and storage power-loss trials separately. |
 | M1-08 | Use a wrong-scope read, an over-limit frame, a truncated object and a full destination volume. | The peer enforces its limits. No failed verification publishes partial plaintext. Record the preserved destination digest. |
 | M1-09 | Lock the OS key store, restart the provider and restore the separate authority backup in an isolated owner profile. | Locked keys prevent the operations that need them. After unlock, identity and highest accepted generation persist. The restored authority can sign an update. The file recovery package alone cannot. |
-| M1-10 | Try an elapsed write agreement within its read grace period, then after grace. Disconnect the only provider. | New writes stop at expiry. Eligible reads succeed during grace and stop at closure. The client reports an unreachable provider without claiming the copy is lost or recovered. |
+| M1-10 | Advance the provider clock to agreement expiry and to the end of read grace. Separately disconnect the only provider. | New writes stop at expiry. An authorized reader recovers the committed file during grace. At closure the provider returns zero catalog and object payload bytes. A connection failure leaves the recovery outcome unconfirmed. |
 
 For each run record the case ID, build commit, OS, filesystem, fixture name,
 initial state, interruption point, expected and observed outcome, and pass,
@@ -435,6 +435,29 @@ fail or unrun. Count payload bytes and committed reservations when those are
 the claim. Use synthetic identifiers in reports. Keep passphrases, keys, export
 contents, private paths and identifying logs out of the evidence. One successful
 read exercises one snapshot. Repeat on each platform before claiming support.
+
+### Agreement expiry and read grace (M1-10)
+
+On Linux, run `bash scripts/test-recovery-processes.sh`. The `expiry` case
+starts with one copy committed before agreement expiry. It uses the same
+agreement and active read grant throughout. The provider's test binary
+controls the agreement clock. Network operations use real time.
+
+1. Stop the only provider and try to recover to a new destination. The
+   client must report a connection problem and leave the destination absent.
+2. At the exact UTC expiry instant, request a new write reservation with
+   enough free space. The provider must refuse it. At that same instant,
+   recover the committed file with `hivescope recover` and compare it with
+   the original byte for byte.
+3. One second before the seven-day read grace ends, repeat the recovery with
+   the same package. The recovered bytes must still match the original.
+4. Exactly 168 hours after expiry, request the catalog and the already located
+   object separately. The authenticated provider must refuse both reads with
+   zero payload bytes. The recovered file must remain intact.
+
+Only a reply from the authenticated provider demonstrates refusal at closure.
+The connection failure in the first step leaves the remote copy's state unknown.
+[Provider clock and expiry](provider-persistence.md#which-clock-decides-expiry)
 
 ## Reproduce the local results
 

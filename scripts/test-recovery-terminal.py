@@ -225,6 +225,21 @@ def main():
     passphrase = sys.stdin.buffer.readline().removesuffix(b"\n")
     if not passphrase:
         raise RuntimeError("missing synthetic passphrase")
+    if sys.argv[2:] in (["provider-offline"], ["recover-at-expiry"]):
+        destination = Path("at-expiry.bin")
+        before = set(Path(".").iterdir())
+        if destination in before:
+            raise RuntimeError("expected a fresh recovery destination")
+        command = [binary, "recover", "--package", "snapshot.hsrp", "--destination", str(destination)]
+        status, output = terminal_exchange(command, [b"Recovery passphrase: "], passphrase)
+        if sys.argv[2] == "provider-offline":
+            expected = b"could not complete the transfer; check the provider and LAN connection"
+            if (status != 1 or expected not in output or b"File recovered." in output
+                    or b"denied the read" in output or before != set(Path(".").iterdir())):
+                raise trial_failure("expected an unreachable provider and no local save", status, output, passphrase)
+        elif status != 0 or b"File recovered." not in output.splitlines() or not destination.is_file():
+            raise trial_failure("authorized recovery failed at agreement expiry", status, output, passphrase)
+        return
     if len(sys.argv) == 3 and sys.argv[2] in (
         "verify-save", "verify-disconnected", "verify-reconnected", "verify-revoked", "verify-disk-full",
     ):

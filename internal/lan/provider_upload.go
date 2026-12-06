@@ -202,7 +202,7 @@ func (p *ReadProvider) admitUpload(peer [32]byte, op byte, request []byte, sign 
 	default:
 		return state, 1
 	}
-	now := time.Now()
+	now := p.policyTime()
 	if code := p.checkUploadReference(ref, now); code != 0 {
 		return state, code
 	}

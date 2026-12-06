@@ -202,14 +202,14 @@ func (p *ReadProvider) authorizedItem(request []byte, nonce, replacement [32]byt
 	if p.offline {
 		return nil, 7
 	}
-	now := time.Now()
 	a := p.agreement
-	if p.pendingRevocation || !now.Before(deadline) || p.recovery == [32]byte{} || p.generation != issuedGeneration ||
+	if p.pendingRevocation || !time.Now().Before(deadline) || p.recovery == [32]byte{} || p.generation != issuedGeneration ||
 		p.generation != binary.BigEndian.Uint64(request[33:41]) || a.FolderID != [16]byte(request[1:17]) ||
 		a.AgreementID != [16]byte(request[17:33]) ||
 		!ed25519.Verify(p.recovery[:], readTranscript(a.ProviderKey, replacement, request, nonce), proof) {
 		return nil, 2
 	}
+	now := p.policyTime()
 	if p.upload != nil && !p.upload.clockCertain(now) {
 		return nil, 7
 	}
@@ -255,7 +255,7 @@ func (p *ReadProvider) releaseRead(send func(byte, []byte) error, request []byte
 	sendCurrent := func(op byte, payload []byte) error {
 		p.mu.RLock()
 		defer p.mu.RUnlock()
-		now := time.Now()
+		now := p.policyTime()
 		if p.offline || (p.upload != nil && !p.upload.clockCertain(now)) {
 			return ErrGrantUnavailable
 		}
