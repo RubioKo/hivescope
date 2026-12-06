@@ -1,4 +1,4 @@
-<!-- docs-pair: roadmap; revision: 19 -->
+<!-- docs-pair: roadmap; revision: 20 -->
 
 [English](../en/roadmap.md) | [Español](roadmap.md) | [Índice](README.md)
 
@@ -69,7 +69,11 @@ reintentar con el paquete antiguo. Tanto la lectura del catálogo como la del
 objeto deben devolver cero bytes. Probar también transferencias interrumpidas,
 una contraseña incorrecta y datos corruptos. Una verificación fallida conserva
 cualquier archivo ya existente en el destino. Un único proveedor permite
-verificar una copia que todavía depende de ese equipo.
+verificar una copia que todavía depende de ese equipo. Probar aparte el
+vencimiento del acuerdo con un permiso de lectura vigente. El proveedor debe
+rechazar escrituras nuevas al vencer el acuerdo, permitir la recuperación
+durante los siete días de gracia y denegar ambas lecturas al terminar ese plazo.
+[Ensayo de vencimiento del acuerdo (M1-10)](readiness.md#vencimiento-del-acuerdo-y-gracia-de-lectura-m1-10)
 
 ## Hito 2 — Asignación automática en una red abierta
 

@@ -49,10 +49,11 @@ func (item CommittedItem) owned(minSize, maxSize int) CommittedItem {
 // ReadProvider serves sealed items for one enrolled agreement. Persistent
 // providers serialize durable updates and read admission under the same lock.
 type ReadProvider struct {
-	agreement CatalogAgreement
-	catalog   CommittedCatalog
-	object    *CommittedObject // absent on catalog-only providers
-	upload    *uploadAdmission // when present, the store indexes the published pairs
+	agreement   CatalogAgreement
+	policyClock func() time.Time // nil uses the system clock for agreement and storage policy
+	catalog     CommittedCatalog
+	object      *CommittedObject // absent on catalog-only providers
+	upload      *uploadAdmission // when present, the store indexes the published pairs
 
 	mu                sync.RWMutex     // a grant change excludes writes of individual frames
 	store             grantPersistence // nil on an in-memory provider
@@ -64,6 +65,13 @@ type ReadProvider struct {
 }
 
 type CatalogProvider = ReadProvider
+
+func (p *ReadProvider) policyTime() time.Time {
+	if p.policyClock != nil {
+		return p.policyClock()
+	}
+	return time.Now()
+}
 
 // NewCatalogProvider provisions only a catalog. An object request still
 // receives a fresh challenge and cannot disclose object membership.
@@ -116,7 +124,7 @@ func (p *ReadProvider) applyGrant(raw []byte, requireDurable bool) error {
 	if p.offline || (requireDurable && p.store == nil) {
 		return ErrGrantUnavailable
 	}
-	if !p.agreement.readable(time.Now()) {
+	if !p.agreement.readable(p.policyTime()) {
 		return ErrGrantDenied
 	}
 	if p.pendingRevocation {

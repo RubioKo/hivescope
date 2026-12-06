@@ -45,8 +45,8 @@ cleanup() {
 trap cleanup EXIT
 
 # Use fresh credentials even between cases, without adding host accounts.
-first_uid=$((200000000 + $$ * 12))
-for ((uid = first_uid; uid < first_uid + 10; ++uid)); do
+first_uid=$((200000000 + $$ * 13))
+for ((uid = first_uid; uid < first_uid + 13; ++uid)); do
   if (( uid == EUID )) || getent passwd "$uid" >/dev/null || getent group "$uid" >/dev/null; then
     echo "A trial credential is already assigned on this host." >&2
     exit 1
@@ -54,6 +54,7 @@ for ((uid = first_uid; uid < first_uid + 10; ++uid)); do
 done
 
 GOPROXY=off go test -mod=readonly -c -o "$work/conformance.test" ./internal/conformance
+GOPROXY=off go test -mod=readonly -c -o "$work/lan.test" ./internal/lan
 CGO_ENABLED=0 GOPROXY=off go build -mod=readonly -o "$work/hivescope" ./cmd/hivescope
 CGO_ENABLED=1 GOPROXY=off go build -mod=readonly -o "$work/hivescope-provider" ./cmd/hivescope
 install -m 0444 scripts/test-recovery-terminal.py "$work/test-recovery-terminal.py"
@@ -64,8 +65,9 @@ install -m 0444 scripts/test-first-grant.py "$work/test-first-grant.py"
 install -m 0444 scripts/test-snapshot-process.py "$work/test-snapshot-process.py"
 test_name=TestIsolatedRecoveryRole
 "$work/conformance.test" -test.list "^$test_name$" | grep -Fxq "$test_name"
+"$work/lan.test" -test.list '^TestIsolatedExpiryProvider$' | grep -Fxq TestIsolatedExpiryProvider
 chmod 0711 "$work"
-chmod 0555 "$work/conformance.test" "$work/hivescope" "$work/hivescope-provider"
+chmod 0555 "$work/conformance.test" "$work/lan.test" "$work/hivescope" "$work/hivescope-provider"
 for namespace in "$client_namespace" "$provider_namespace"; do
   sudo -n ip netns add "$namespace"
   namespaces+=("$namespace")
@@ -262,6 +264,51 @@ revoke_restored_authority() {
     <"$root/observer/admin-vault-password"
 }
 
+test_agreement_expiry() {
+  local root=$1 owner_uid=$2 provider_uid=$3 replacement_uid=$4
+  local observer="$root/observer" replacement="$root/replacement" log="$root/observer/expiry-provider.log"
+  local terminal="$work/test-recovery-terminal.py" reader_log="$root/observer/expiry-reader.log"
+  local cli_profile="$root/expiry-cli"
+
+  # Use the same CLI, package and destination before and after reconnecting.
+  sudo -n install -d -m 0700 -o "$replacement_uid" -g "$replacement_uid" "$cli_profile"
+  as_identity "$replacement_uid" "$replacement_uid" "$replacement" cp -- snapshot.hsrp "$cli_profile/"
+  as_identity "$replacement_uid" "$replacement_uid" "$cli_profile" python3 -I "$terminal" \
+    "$work/hivescope" provider-offline <"$observer/passphrase"
+
+  peer_namespace="$provider_namespace" as_identity "$provider_uid" "$provider_uid" "$root/provider" \
+    env HIVESCOPE_EXPIRY_PROVIDER=1 "$work/lan.test" -test.run '^TestIsolatedExpiryProvider$' \
+    -test.v -test.timeout 40s </dev/null >"$log" 2>&1 &
+  provider_pid=$!
+  wait_for_line "$provider_pid" 'HiveScope recovery provider ready' "$log"
+  role expiry-writer "$owner_uid" "$owner_uid" "$root/owner" </dev/null
+  as_identity "$replacement_uid" "$replacement_uid" "$cli_profile" python3 -I "$terminal" \
+    "$work/hivescope" recover-at-expiry <"$observer/passphrase"
+  compare_restored "$replacement_uid" "$cli_profile" "$observer/reference.bin" at-expiry.bin
+
+  # The same reader keeps its verified catalog across the grace boundary,
+  # so it can request the object independently even after catalog reads stop.
+  mkfifo -m 0600 "$observer/expiry.input"
+  role expiry-reader "$replacement_uid" "$replacement_uid" "$replacement" \
+    <"$observer/expiry.input" >"$reader_log" 2>&1 &
+  replacement_pid=$!
+  {
+    cat "$observer/passphrase" >&3
+    wait_for_line "$replacement_pid" 'HiveScope replacement recovered' "$reader_log"
+    compare_restored "$replacement_uid" "$replacement" "$observer/reference.bin" 3>&-
+    printf 'closed\n' >&3
+  } 3>"$observer/expiry.input"
+  if ! wait "$replacement_pid"; then
+    cat "$reader_log" >&2
+    return 1
+  fi
+  replacement_pid=
+  finish_provider "$log"
+  grep -Fx 'Agreement closed: catalog and object denied with zero content bytes.' "$reader_log"
+  compare_restored "$replacement_uid" "$replacement" "$observer/reference.bin"
+  echo 'Agreement expiry passed: offline retry recovered at expiry, new reservation denied, copy recovered at the last second of grace and preserved at closure.'
+}
+
 run_case() {
   local name=$1 bytes=$2 root="$work/$1"
   local owner_uid=$3 provider_uid=$(($3 + 1)) replacement_uid=$(($3 + 2))
@@ -307,6 +354,10 @@ run_case() {
   sudo -n install -d -m 0700 -o "$replacement_uid" -g "$replacement_uid" "$replacement"
   as_identity "$owner_uid" "$owner_uid" "$owner" cat snapshot.hsrp |
     as_identity "$replacement_uid" "$replacement_uid" "$replacement" sh -c 'cat >snapshot.hsrp'
+  if [[ "$name" == expiry ]]; then
+    test_agreement_expiry "$root" "$owner_uid" "$provider_uid" "$replacement_uid"
+    return
+  fi
   if [[ "$name" == multiblock || "$name" == cli ]]; then
     prepare_restored_authority "$owner_uid" "$provider_uid" "$admin_uid" "$root"
   fi
@@ -457,6 +508,7 @@ run_case() {
 run_case empty 0 "$first_uid"
 run_case multiblock 4194305 "$((first_uid + 3))"
 run_case cli 4194305 "$((first_uid + 6))"
+run_case expiry 5 "$((first_uid + 10))"
 
 # Run each phase in a fresh desktop session. The owner and provider only
 # exchange public files; neither process can read the other role's keyring.

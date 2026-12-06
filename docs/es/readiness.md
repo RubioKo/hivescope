@@ -1,4 +1,4 @@
-<!-- docs-pair: readiness; revision: 37 -->
+<!-- docs-pair: readiness; revision: 38 -->
 
 [English](../en/readiness.md) | [Español](readiness.md) | [Índice](README.md)
 
@@ -457,7 +457,7 @@ puerto. La prueba en una LAN física aún requiere otra computadora como reempla
 | M1-07 | Interrumpir antes y después de cada punto de publicación definido en el contrato de persistencia. En una copia desechable, eliminar o dañar un archivo confirmado. | Tras cada reinicio coinciden visibilidad, cuota y recibo con lo previsto. Una copia confirmada que sufrió daños figura como inaccesible. Registrar por separado las interrupciones del proceso y la pérdida de alimentación del almacenamiento. |
 | M1-08 | Probar una lectura fuera de alcance, una trama excesiva, un objeto truncado y un volumen de destino lleno. | El par aplica sus límites. Si la verificación falla, el contenido parcial queda fuera del destino. Registrar el resumen del archivo de destino conservado. |
 | M1-09 | Bloquear el almacén de claves del sistema, reiniciar al proveedor y restaurar el respaldo administrativo independiente en un perfil del dueño aislado. | El bloqueo impide usar las claves de las que depende cada operación. Tras el desbloqueo se conservan identidad y generación máxima aceptada. La autoridad restaurada puede firmar un cambio. El paquete de recuperación de archivos por sí solo carece de ese permiso. |
-| M1-10 | Probar un acuerdo de escritura vencido dentro de su periodo de gracia de lectura y después del cierre. Desconectar el único proveedor. | Las escrituras nuevas cesan al vencer el acuerdo. Las lecturas autorizadas funcionan durante la gracia y cesan al cierre. El cliente informa que el proveedor está inaccesible sin declarar el archivo perdido ni recuperado. |
+| M1-10 | Llevar el reloj del proveedor al vencimiento del acuerdo y al final de la gracia de lectura. Probar por separado la desconexión del único proveedor. | Las escrituras nuevas cesan al vencer el acuerdo. Durante la gracia, el lector autorizado recupera el archivo confirmado. Al cierre, el proveedor devuelve cero bytes de contenido del catálogo y del objeto. Un fallo de conexión deja la recuperación sin confirmar. |
 
 Por ejecución, registrar ID del caso, commit, sistema operativo, sistema de
 archivos, muestra, estado inicial, punto de interrupción, resultado esperado,
@@ -467,6 +467,34 @@ Usar identificadores sintéticos en los informes. Las contraseñas, claves,
 exportaciones, rutas privadas y registros identificativos quedan fuera de la
 evidencia. Una lectura correcta comprueba una sola versión. Repetir en cada
 plataforma antes de anunciar compatibilidad.
+
+### Vencimiento del acuerdo y gracia de lectura (M1-10)
+
+En Linux, ejecuta `bash scripts/test-recovery-processes.sh`. El caso `expiry`
+parte de una copia confirmada antes del vencimiento. Usa el mismo acuerdo y
+el mismo permiso de lectura vigente durante todo el ensayo. El binario de
+pruebas del proveedor controla el reloj del acuerdo. Las operaciones de red
+utilizan el reloj real.
+
+1. Detén el único proveedor e intenta recuperar el archivo en un destino
+   nuevo. El cliente debe informar de un problema de conexión y dejar el
+   destino sin crear.
+2. En el instante exacto de vencimiento en UTC, solicita una nueva reserva de
+   escritura con suficiente espacio libre. El proveedor debe rechazarla. En
+   ese mismo instante, recupera el archivo confirmado con `hivescope recover`
+   y compáralo byte por byte con el original.
+3. Un segundo antes de que terminen los siete días de gracia de lectura,
+   repite la recuperación con el mismo paquete. Los bytes recuperados deben
+   seguir coincidiendo con el original.
+4. Cuando se cumplan exactamente 168 horas desde el vencimiento, solicita por
+   separado el catálogo y el objeto ya localizado. El proveedor autenticado
+   debe denegar ambas lecturas con cero bytes de contenido. El archivo
+   recuperado debe seguir intacto.
+
+Solo una respuesta del proveedor autenticado demuestra que rechazó la lectura
+al cerrarse el acuerdo. En el primer paso, el fallo de conexión deja sin
+determinar el estado de la copia remota.
+[Reloj del proveedor y vencimiento](provider-persistence.md#qué-reloj-decide-el-vencimiento)
 
 ## Cómo reproducir los resultados locales
 

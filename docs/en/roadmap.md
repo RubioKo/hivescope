@@ -1,4 +1,4 @@
-<!-- docs-pair: roadmap; revision: 19 -->
+<!-- docs-pair: roadmap; revision: 20 -->
 
 [English](roadmap.md) | [Español](../es/roadmap.md) | [Index](README.md)
 
@@ -61,7 +61,10 @@ the recovery credential, wait for the provider's confirmation, restart the
 provider and retry with the old package. Both catalog and object reads must
 return zero bytes. Also test interrupted transfers, a wrong password and corrupt
 data. A failed verification must preserve an existing destination file. One provider
-establishes a verified copy with a single point of failure.
+establishes a verified copy with a single point of failure. Test agreement
+expiry separately with an active read grant. The provider must refuse new
+writes at expiry, allow recovery during the seven-day read grace and refuse
+both reads at its end. [Agreement expiry trial (M1-10)](readiness.md#agreement-expiry-and-read-grace-m1-10)
 
 ## Milestone 2 — Automatic allocation on an open network
 
