@@ -1,4 +1,4 @@
-<!-- docs-pair: readiness; revision: 39 -->
+<!-- docs-pair: readiness; revision: 40 -->
 
 [English](../en/readiness.md) | [Español](readiness.md) | [Índice](README.md)
 
@@ -523,6 +523,15 @@ indica que solo el objeto está preparado (máscara `02`). Reintentar ese objeto
 consume cero bytes del archivo de origen. Enviar el catálogo completo cambia
 la máscara a `03` con la reserva y el vencimiento originales. En ese punto,
 ambos localizadores siguen privados. [Prueba de PUT interrumpido](../../internal/conformance/put_linux_test.go)
+
+En Linux con cgo, ejecuta
+`go test -mod=readonly -count=1 -run '^TestClientCloseAfterPendingFinalize$' ./internal/conformance`.
+El cliente envía `FINALIZE` después de subir solo el objeto cifrado. Recibe
+la respuesta completa que indica que la reserva está pendiente y cierra la
+conexión. En una conexión nueva, `STATUS` debe devolver la máscara `02` y el
+plazo original de esa reserva. El proveedor debe conservar el objeto byte por
+byte y mantener el mismo espacio reservado. El catálogo debe seguir ausente.
+La prueba también verifica que el proveedor no haya firmado ningún recibo.
 
 En Linux con cgo, ejecuta
 `go test -mod=readonly -count=1 -run '^TestLostFinalizeReplyReturnsOriginalReceipt$' ./internal/conformance`.

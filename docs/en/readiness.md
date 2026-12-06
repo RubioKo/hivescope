@@ -1,4 +1,4 @@
-<!-- docs-pair: readiness; revision: 39 -->
+<!-- docs-pair: readiness; revision: 40 -->
 
 [English](readiness.md) | [Español](../es/readiness.md) | [Index](README.md)
 
@@ -484,6 +484,15 @@ After reopening the store, `STATUS` reports only the object staged (mask
 `02`). Retrying that object consumes zero source bytes. Sending the complete
 catalog changes the mask to `03` under the original reservation and deadline.
 Both locators remain private at this point. [Interrupted PUT trial](../../internal/conformance/put_linux_test.go)
+
+On Linux with cgo, run
+`go test -mod=readonly -count=1 -run '^TestClientCloseAfterPendingFinalize$' ./internal/conformance`.
+The client sends `FINALIZE` after uploading only the encrypted object. It
+receives the complete pending response and closes its connection. On a new
+connection, `STATUS` for the same reservation must report mask `02` and
+the original deadline. The provider must retain the exact object bytes and
+the original reservation charge. The catalog must remain absent, and the
+provider must not have signed a storage receipt.
 
 Run `go test -mod=readonly -count=1 -run '^TestLostFinalizeReplyReturnsOriginalReceipt$' ./internal/conformance`
 on Linux with cgo. The test drops the `FINALIZE` reply after the charge has

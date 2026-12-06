@@ -71,16 +71,19 @@ func (p *ReadProvider) ServeRead(ctx context.Context, socket net.Conn, identity 
 	if err != nil || len(replacement) != ed25519.PublicKeySize {
 		return errors.New("invalid authenticated replacement public key")
 	}
+	if err := socket.SetDeadline(negotiationDeadline); err != nil {
+		return err
+	}
 	// Keep yamux alive until the peer closes. Closing the connection as soon
 	// as a stream half-closes could discard its asynchronously queued reply.
 	for {
-		if err := socket.SetDeadline(negotiationDeadline); err != nil {
-			return err
-		}
 		stream, err := conn.AcceptStream()
 		if err != nil {
+			if ctxErr := connCtx.Err(); ctxErr != nil {
+				return ctxErr
+			}
 			if errors.Is(err, io.EOF) {
-				return connCtx.Err()
+				return nil
 			}
 			return err
 		}
@@ -92,6 +95,16 @@ func (p *ReadProvider) ServeRead(ctx context.Context, socket net.Conn, identity 
 			return err
 		}
 		negotiationDeadline = time.Now().Add(10 * time.Second)
+		if err := socket.SetDeadline(negotiationDeadline); err != nil {
+			if ctxErr := connCtx.Err(); ctxErr != nil {
+				return ctxErr
+			}
+			if !errors.Is(err, net.ErrClosed) || !conn.IsClosed() {
+				return err
+			}
+			// Yamux records its shutdown reason before closing the socket.
+			// AcceptStream can still distinguish peer EOF from a transport error.
+		}
 	}
 }
 
