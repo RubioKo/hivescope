@@ -12,6 +12,8 @@ import (
 )
 
 type grantPersistence interface {
+	AgreementClosed() (bool, error)
+	CloseAgreement(now time.Time) error
 	Replace(previous, next []byte) error
 	Record() ([]byte, error)
 	PendingRevocation() ([]byte, error)
@@ -54,7 +56,8 @@ func CreatePersistentReadProvider(dir string, storeID [32]byte, agreement Catalo
 	if err != nil {
 		return nil, err
 	}
-	if !agreement.readable(time.Now()) {
+	p.opened = p.policyTime()
+	if !agreement.readable(p.opened) {
 		return nil, ErrGrantDenied
 	}
 	store, err := grantstore.Create(dir, binding)
@@ -125,8 +128,15 @@ func (p *ReadProvider) restoreGrant(store grantPersistence) error {
 	if grant.generation == 0 && p.upload == nil {
 		return errInvalidGrant
 	}
-	p.pendingRevocation = pending
+	if p.opened.IsZero() {
+		p.opened = p.policyTime()
+	}
 	p.store = store
+	if p.agreementAccess(p.policyTime()) == 7 {
+		p.store = nil
+		return ErrGrantUnavailable
+	}
+	p.pendingRevocation = pending
 	p.record, p.generation, p.recovery = grant.record, grant.generation, grant.key
 	return nil
 }

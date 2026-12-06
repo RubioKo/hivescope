@@ -28,23 +28,24 @@ const (
 )
 
 type Store struct {
-	mu          sync.Mutex
-	dir         *os.File
-	rootStat    unix.Stat_t
-	indexIno    uint64
-	db          *index
-	scope       []byte
-	record      []byte
-	pending     *revocationIntent
-	lastUTC     int64
-	fault       error
-	fresh       bool // only a new, unused enrollment may initialize upload tables
-	uploads     bool
-	uploadScope [96]byte // exact provider, uploader, folder and agreement
-	writers     map[[16]byte]*PutWriter
+	mu              sync.Mutex
+	dir             *os.File
+	rootStat        unix.Stat_t
+	indexIno        uint64
+	db              *index
+	scope           []byte
+	record          []byte
+	pending         *revocationIntent
+	lastUTC         int64
+	agreementClosed bool // terminal, set only after the closure transaction commits
+	fault           error
+	fresh           bool // only a new, unused enrollment may initialize upload tables
+	uploads         bool
+	uploadScope     [96]byte // exact provider, uploader, folder and agreement
+	writers         map[[16]byte]*PutWriter
 }
 
-func open(dir string, binding [32]byte, create bool) (_ *Store, err error) {
+func open(dir string, binding [32]byte, create bool, sample time.Time) (_ *Store, err error) {
 	if dir == "" || binding == [32]byte{} {
 		return nil, errors.New("missing grant store path or enrollment binding")
 	}
@@ -131,7 +132,7 @@ func open(dir string, binding [32]byte, create bool) (_ *Store, err error) {
 	scope := binary.BigEndian.AppendUint64(binding[:], uint64(s.rootStat.Dev))
 	scope = binary.BigEndian.AppendUint64(scope, s.rootStat.Ino)
 	s.scope = scope
-	now := time.Now().Unix()
+	now := sample.Unix()
 	if create {
 		err = s.db.exec(fmt.Sprintf(`BEGIN IMMEDIATE;
 			PRAGMA user_version=1;
@@ -158,8 +159,20 @@ func open(dir string, binding [32]byte, create bool) (_ *Store, err error) {
 		if err := s.db.expect("SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN ('upload_profile','upload_v1')", "2"); err != nil {
 			return nil, err
 		}
+	case "5":
+		// Only a terminal agreement has schema 5. Bind the closure to the
+		// exact enrollment row; its clock can never advance again.
+		if err := s.db.expect("SELECT count(*) FROM enrollment WHERE id=1 AND typeof(closed_utc)='integer' AND closed_utc=last_utc AND closed_utc>0", "1"); err != nil {
+			return nil, err
+		}
+		s.agreementClosed = true
 	default:
 		return nil, errors.New("unsupported store schema")
+	}
+	if !s.agreementClosed {
+		if err := s.db.expect("SELECT count(*) FROM pragma_table_info('enrollment') WHERE name='closed_utc'", "0"); err != nil {
+			return nil, err
+		}
 	}
 	for _, slot := range linkedSlots {
 		if err := s.db.expect(fmt.Sprintf("SELECT count(*) FROM upload_v1 WHERE slot=%d AND (expired=0 OR cleanup=1)", slot), "1"); err != nil {
@@ -188,7 +201,7 @@ func open(dir string, binding [32]byte, create bool) (_ *Store, err error) {
 		return nil, err
 	}
 	s.lastUTC, err = strconv.ParseInt(string(utc), 10, 64)
-	if err != nil || s.lastUTC <= 0 || now < s.lastUTC {
+	if err != nil || s.lastUTC <= 0 || (!s.agreementClosed && now < s.lastUTC) {
 		return nil, errors.New("grant store clock requires reconciliation")
 	}
 	s.pending, err = s.readIntent()
@@ -322,7 +335,7 @@ func (s *Store) checkBacking(now int64) error {
 }
 
 func (s *Store) checkRow(now int64) error {
-	if now < s.lastUTC {
+	if !s.agreementClosed && now < s.lastUTC {
 		return errors.New("clock behind persisted grant state")
 	}
 	if err := s.checkLocation(); err != nil {
@@ -334,9 +347,13 @@ func (s *Store) checkRow(now int64) error {
 // All interpolated fields are either fixed-length binary encoded as hex
 // or a decimal Unix second. No peer-supplied SQL or path enters the query.
 func (s *Store) compareRow(record []byte, lastUTC int64) error {
-	return s.db.expect(fmt.Sprintf(`SELECT count(*) FROM enrollment
+	query := fmt.Sprintf(`SELECT count(*) FROM enrollment
 		WHERE id=1 AND scope=X'%x' AND record=X'%x' AND last_utc=%d`,
-		s.scope, record, lastUTC), "1")
+		s.scope, record, lastUTC)
+	if s.agreementClosed {
+		query += " AND closed_utc=last_utc"
+	}
+	return s.db.expect(query, "1")
 }
 
 func (s *Store) Record() ([]byte, error) {
@@ -374,6 +391,9 @@ func (s *Store) Replace(previous, next []byte) error {
 	}
 	if s.db == nil {
 		return os.ErrClosed
+	}
+	if s.agreementClosed {
+		return ErrUploadDenied
 	}
 	if s.pending != nil {
 		return ErrPendingRevocation

@@ -56,7 +56,7 @@ const cancellationSchema = `ALTER TABLE upload_v1 ADD COLUMN cancelled INTEGER N
 func (s *Store) InitUploads(scope [96]byte) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.fresh || s.db == nil || s.fault != nil || len(s.record) != 0 || s.pending != nil {
+	if !s.fresh || s.agreementClosed || s.db == nil || s.fault != nil || len(s.record) != 0 || s.pending != nil {
 		return errors.New("upload enrollment requires a new empty store")
 	}
 	s.fresh = false
@@ -148,6 +148,13 @@ func (s *Store) uploadNumber(query string) (uint64, error) {
 }
 
 func (s *Store) uploadReady(now int64) error {
+	if s.agreementClosed {
+		return ErrUploadDenied
+	}
+	return s.checkUploadIndex(now)
+}
+
+func (s *Store) checkUploadIndex(now int64) error {
 	if s.db == nil {
 		return os.ErrClosed
 	}
@@ -327,7 +334,7 @@ func (s *Store) CancelUpload(id [16]byte, fingerprint [32]byte, now int64) (Uplo
 func (s *Store) UploadUsage() (int, uint64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.uploadReady(s.lastUTC); err != nil {
+	if err := s.checkUploadIndex(s.lastUTC); err != nil {
 		return 0, 0, err
 	}
 	return s.uploadUsage()

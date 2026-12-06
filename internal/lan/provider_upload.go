@@ -18,8 +18,7 @@ type uploadAdmission struct {
 	store        *grantstore.Store
 	writer       [32]byte
 	limits       grantstore.UploadLimits
-	opened       time.Time // wall and monotonic readings from the trusted trial clock
-	recoveryOnly bool      // serve committed reads and signed grant updates
+	recoveryOnly bool // serve committed reads and signed grant updates
 
 	streamMu sync.Mutex
 	byPeer   map[[32]byte]int
@@ -55,13 +54,13 @@ func (u *uploadAdmission) leaveStream(peer [32]byte) {
 // CreateUploadProvider provisions an empty provider for the first upload trial.
 // The enrolled uploader and store ID are local inputs independent of the peer.
 func CreateUploadProvider(dir string, storeID [32]byte, agreement CatalogAgreement, uploader [32]byte, limits grantstore.UploadLimits) (*ReadProvider, error) {
-	return openUploadProvider(dir, storeID, agreement, uploader, limits, true)
+	return openUploadProvider(dir, storeID, agreement, uploader, limits, true, nil)
 }
 
 // OpenUploadProvider reconciles existing reservations before accepting requests.
 // Host limits may be changed locally when reopening, including pausing new work.
 func OpenUploadProvider(dir string, storeID [32]byte, agreement CatalogAgreement, uploader [32]byte, limits grantstore.UploadLimits) (*ReadProvider, error) {
-	return openUploadProvider(dir, storeID, agreement, uploader, limits, false)
+	return openUploadProvider(dir, storeID, agreement, uploader, limits, false, nil)
 }
 
 // OpenRecoveryProvider reopens an enrolled store for recovery. The original
@@ -92,16 +91,18 @@ func (a CatalogAgreement) uploadStoreBinding(id, uploader [32]byte) ([32]byte, e
 	return sha256.Sum256(append(scope, uploader[:]...)), nil
 }
 
-func openUploadProvider(dir string, id [32]byte, a CatalogAgreement, uploader [32]byte, limits grantstore.UploadLimits, create bool) (*ReadProvider, error) {
+func openUploadProvider(dir string, id [32]byte, a CatalogAgreement, uploader [32]byte, limits grantstore.UploadLimits, create bool, clock func() time.Time) (*ReadProvider, error) {
 	binding, err := a.uploadStoreBinding(id, uploader)
 	if err != nil {
 		return nil, err
 	}
+	p := &ReadProvider{agreement: a, policyClock: clock}
+	p.opened = p.policyTime()
 	var s *grantstore.Store
 	if create {
 		s, err = grantstore.Create(dir, binding)
 	} else {
-		s, err = grantstore.Open(dir, binding)
+		s, err = grantstore.OpenAt(dir, binding, p.opened)
 	}
 	if err != nil {
 		return nil, err
@@ -119,7 +120,7 @@ func openUploadProvider(dir string, id [32]byte, a CatalogAgreement, uploader [3
 	if err != nil {
 		return nil, errors.Join(err, s.Close())
 	}
-	p := &ReadProvider{agreement: a, upload: &uploadAdmission{store: s, writer: uploader, limits: limits, opened: time.Now()}}
+	p.upload = &uploadAdmission{store: s, writer: uploader, limits: limits}
 	if err := p.restoreGrant(s); err != nil {
 		return nil, errors.Join(err, s.Close())
 	}
@@ -236,18 +237,7 @@ func (p *ReadProvider) checkUploadReference(ref [80]byte, now time.Time) byte {
 	if [16]byte(ref[:16]) != a.FolderID || [16]byte(ref[16:32]) != a.AgreementID {
 		return 2
 	}
-	if !p.upload.clockCertain(now) {
-		return 7
-	}
-	if !a.readable(now) {
-		return 2
-	}
-	return 0
-}
-
-func (u *uploadAdmission) clockCertain(now time.Time) bool {
-	drift := (now.Unix() - u.opened.Unix()) - int64(now.Sub(u.opened)/time.Second)
-	return drift >= -2 && drift <= 2
+	return p.agreementAccess(now)
 }
 
 func uploadErrorCode(err error) byte {

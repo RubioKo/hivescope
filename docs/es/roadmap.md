@@ -1,4 +1,4 @@
-<!-- docs-pair: roadmap; revision: 20 -->
+<!-- docs-pair: roadmap; revision: 21 -->
 
 [English](../en/roadmap.md) | [Español](roadmap.md) | [Índice](README.md)
 
@@ -73,6 +73,8 @@ verificar una copia que todavía depende de ese equipo. Probar aparte el
 vencimiento del acuerdo con un permiso de lectura vigente. El proveedor debe
 rechazar escrituras nuevas al vencer el acuerdo, permitir la recuperación
 durante los siete días de gracia y denegar ambas lecturas al terminar ese plazo.
+Si después del cierre se reinicia el proveedor con el reloj dentro del periodo
+de gracia, ambas solicitudes deben seguir recibiendo cero bytes de contenido.
 [Ensayo de vencimiento del acuerdo (M1-10)](readiness.md#vencimiento-del-acuerdo-y-gracia-de-lectura-m1-10)
 
 ## Hito 2 — Asignación automática en una red abierta

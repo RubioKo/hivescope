@@ -91,6 +91,17 @@ func isolatedPassphrase(t *testing.T, input *bufio.Reader) []byte {
 	return bytes.Clone(line[:len(line)-1])
 }
 
+func readObserverSignal(input *bufio.Reader, expected string) error {
+	line, err := input.ReadSlice('\n')
+	if err != nil {
+		return fmt.Errorf("waiting for observer signal %q: %w", expected, err)
+	}
+	if string(line) != expected {
+		return fmt.Errorf("expected observer signal %q", expected)
+	}
+	return nil
+}
+
 func runIsolatedReplacement(t *testing.T, role string) {
 	entries, err := os.ReadDir(".")
 	if err != nil {
@@ -157,9 +168,8 @@ func runIsolatedReplacement(t *testing.T, role string) {
 		if role == "expiry-reader" {
 			expected = "closed\n"
 		}
-		notice, err := input.ReadSlice('\n')
-		if err != nil || string(notice) != expected {
-			return fmt.Errorf("expected observer signal %q", expected)
+		if err := readObserverSignal(input, expected); err != nil {
+			return err
 		}
 		raw, err := public.Raw()
 		if err != nil {
@@ -182,6 +192,11 @@ func runIsolatedReplacement(t *testing.T, role string) {
 		}
 		if role == "expiry-reader" {
 			fmt.Println("Agreement closed: catalog and object denied with zero content bytes.")
+			if err := readObserverSignal(input, "restarted\n"); err != nil {
+				return err
+			}
+			assertOldReadsDenied(t, ctx, &client, snapshot)
+			fmt.Println("Restarted provider: catalog and object denied with zero content bytes after clock rollback.")
 		}
 		return nil
 	})

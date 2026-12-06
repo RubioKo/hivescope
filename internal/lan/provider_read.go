@@ -210,11 +210,8 @@ func (p *ReadProvider) authorizedItem(request []byte, nonce, replacement [32]byt
 		return nil, 2
 	}
 	now := p.policyTime()
-	if p.upload != nil && !p.upload.clockCertain(now) {
-		return nil, 7
-	}
-	if !a.readable(now) {
-		return nil, 2
+	if code := p.agreementAccess(now); code != 0 {
+		return nil, code
 	}
 	if p.upload != nil {
 		file, size, err := p.upload.store.OpenPublishedItem(request[0], [32]byte(request[41:73]), now.Unix())
@@ -254,13 +251,26 @@ func (p *ReadProvider) releaseRead(send func(byte, []byte) error, request []byte
 	// but before READ_SIZE. A pending writer has priority over new read locks.
 	sendCurrent := func(op byte, payload []byte) error {
 		p.mu.RLock()
-		defer p.mu.RUnlock()
 		now := p.policyTime()
-		if p.offline || (p.upload != nil && !p.upload.clockCertain(now)) {
+		if p.store != nil && !now.Before(p.agreement.graceEnd()) {
+			// Finish any admitted frame before committing a terminal decision.
+			p.mu.RUnlock()
+			p.mu.Lock()
+			defer p.mu.Unlock()
+		} else {
+			defer p.mu.RUnlock()
+		}
+		if p.offline {
 			return ErrGrantUnavailable
 		}
-		if p.pendingRevocation || p.generation != issuedGeneration || !p.agreement.readable(now) {
+		if p.pendingRevocation || p.generation != issuedGeneration {
 			return ErrReadDenied
+		}
+		switch p.agreementAccess(now) {
+		case 2:
+			return ErrReadDenied
+		case 7:
+			return ErrGrantUnavailable
 		}
 		return send(op, payload)
 	}

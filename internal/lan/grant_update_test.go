@@ -37,6 +37,10 @@ type uncertainGrantStore struct{ record []byte }
 func (s *uncertainGrantStore) Record() ([]byte, error)            { return s.record, nil }
 func (s *uncertainGrantStore) Close() error                       { return nil }
 func (s *uncertainGrantStore) PendingRevocation() ([]byte, error) { return nil, nil }
+func (s *uncertainGrantStore) AgreementClosed() (bool, error)     { return false, nil }
+func (s *uncertainGrantStore) CloseAgreement(time.Time) error {
+	return errors.New("synthetic closure commit failure")
+}
 func (s *uncertainGrantStore) CompleteRevocation([]byte) error {
 	return errors.New("no resumable revocation")
 }
@@ -80,6 +84,7 @@ func TestGrantUpdateFailsClosed(t *testing.T) {
 	}
 	checkReply(revocation, nil, 7) // An in-memory provider cannot confirm durability.
 	s := &uncertainGrantStore{record: initial}
+	p.opened = now
 	p.store = s
 	checkReply(revocation, []byte{1}, 1) // A second frame or trailing data forbids mutation.
 	badSig := bytes.Clone(revocation)

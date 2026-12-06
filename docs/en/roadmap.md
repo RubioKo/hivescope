@@ -1,4 +1,4 @@
-<!-- docs-pair: roadmap; revision: 20 -->
+<!-- docs-pair: roadmap; revision: 21 -->
 
 [English](roadmap.md) | [Español](../es/roadmap.md) | [Index](README.md)
 
@@ -64,7 +64,9 @@ data. A failed verification must preserve an existing destination file. One prov
 establishes a verified copy with a single point of failure. Test agreement
 expiry separately with an active read grant. The provider must refuse new
 writes at expiry, allow recovery during the seven-day read grace and refuse
-both reads at its end. [Agreement expiry trial (M1-10)](readiness.md#agreement-expiry-and-read-grace-m1-10)
+both reads at its end. After closure, restarting the provider with its clock
+back in grace must still yield zero catalog and object payload bytes.
+[Agreement expiry trial (M1-10)](readiness.md#agreement-expiry-and-read-grace-m1-10)
 
 ## Milestone 2 — Automatic allocation on an open network
 

@@ -19,8 +19,10 @@ type CatalogAgreement struct {
 	Start, Expiry             time.Time
 }
 
+func (a CatalogAgreement) graceEnd() time.Time { return a.Expiry.Add(7 * 24 * time.Hour) }
+
 func (a CatalogAgreement) readable(now time.Time) bool {
-	return !now.Before(a.Start) && now.Before(a.Expiry.Add(7*24*time.Hour))
+	return !now.Before(a.Start) && now.Before(a.graceEnd())
 }
 
 // CommittedItem refers to sealed bytes in the provider's local committed index.
@@ -50,6 +52,7 @@ func (item CommittedItem) owned(minSize, maxSize int) CommittedItem {
 // providers serialize durable updates and read admission under the same lock.
 type ReadProvider struct {
 	agreement   CatalogAgreement
+	opened      time.Time        // wall and monotonic samples at durable store open
 	policyClock func() time.Time // nil uses the system clock for agreement and storage policy
 	catalog     CommittedCatalog
 	object      *CommittedObject // absent on catalog-only providers
@@ -71,6 +74,33 @@ func (p *ReadProvider) policyTime() time.Time {
 		return p.policyClock()
 	}
 	return time.Now()
+}
+
+// An already recorded closure is independent of the clock. A new terminal
+// decision needs a trusted sample and a durable commit before returning DENIED.
+func (p *ReadProvider) agreementAccess(now time.Time) byte {
+	if p.store != nil {
+		closed, err := p.store.AgreementClosed()
+		if err != nil {
+			return 7
+		}
+		if closed {
+			return 2
+		}
+		drift := (now.Unix() - p.opened.Unix()) - int64(now.Sub(p.opened)/time.Second)
+		if drift < -2 || drift > 2 {
+			return 7
+		}
+	}
+	if p.agreement.readable(now) {
+		return 0
+	}
+	if p.store != nil && !now.Before(p.agreement.graceEnd()) {
+		if err := p.store.CloseAgreement(now); err != nil {
+			return 7
+		}
+	}
+	return 2
 }
 
 // NewCatalogProvider provisions only a catalog. An object request still
@@ -124,8 +154,11 @@ func (p *ReadProvider) applyGrant(raw []byte, requireDurable bool) error {
 	if p.offline || (requireDurable && p.store == nil) {
 		return ErrGrantUnavailable
 	}
-	if !p.agreement.readable(p.policyTime()) {
+	switch p.agreementAccess(p.policyTime()) {
+	case 2:
 		return ErrGrantDenied
+	case 7:
+		return ErrGrantUnavailable
 	}
 	if p.pendingRevocation {
 		if grant.record != p.record {

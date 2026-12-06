@@ -94,6 +94,51 @@ func TestCatalogReadWindow(t *testing.T) {
 	}
 }
 
+func TestReadCrossingGraceBoundaryRequiresDurableClosure(t *testing.T) {
+	provider, _ := grantTestKey(t)
+	authorityKey, authority := grantTestKey(t)
+	recovery, signer := grantTestKey(t)
+	replacement, _ := grantTestKey(t)
+	now := time.Now()
+	a := CatalogAgreement{ProviderKey: provider, AuthorityKey: authorityKey, Start: now.Add(-time.Hour), Expiry: now.Add(time.Hour)}
+	sealed := make([]byte, 250)
+	catalog := CommittedCatalog{Locator: [32]byte{1}, Digest: sha256.Sum256(sealed), Sealed: sealed}
+	p, err := NewCatalogProvider(a, catalog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signed := grantTestRecord(a, recovery, 1, authority)
+	if err := p.restoreGrant(&uncertainGrantStore{record: signed}); err != nil {
+		t.Fatal(err)
+	}
+	current := a.graceEnd().Add(-time.Second)
+	p.policyClock = func() time.Time { return current }
+	request := make([]byte, 73)
+	request[0] = catalogKind
+	binary.BigEndian.PutUint64(request[33:41], 1)
+	copy(request[41:], catalog.Locator[:])
+	nonce := [32]byte{9}
+	proof := ed25519.Sign(signer, readTranscript(provider, replacement, request, nonce))
+	var reply bytes.Buffer
+	err = p.releaseRead(func(op byte, data []byte) error {
+		if op == readSizeOp {
+			current = a.graceEnd()
+		}
+		return writeFrame(&reply, op, data)
+	}, request, nonce, replacement, proof, 1, now.Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	op, _, err := readFrame(&reply, 8)
+	if err != nil || op != readSizeOp {
+		t.Fatalf("expected authorized size before closure, got op=%d err=%v", op, err)
+	}
+	op, data, err := readFrame(&reply, 1)
+	if err != nil || op != errorOp || !bytes.Equal(data, []byte{7}) || reply.Len() != 0 {
+		t.Fatalf("expected only UNAVAILABLE after the closure commit failed, got op=%d payload=%x err=%v", op, data, err)
+	}
+}
+
 func TestCatalogLoadGrant(t *testing.T) {
 	authorityPub, authority := grantTestKey(t)
 	providerKey, _ := grantTestKey(t)

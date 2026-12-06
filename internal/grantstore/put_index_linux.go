@@ -73,8 +73,10 @@ func (s *Store) reopenUploadSlots() error {
 		OR NOT(length(receipt)=0 OR (length(receipt)=132 AND mask=3 AND expired=0 AND cleanup=0))`, "0"); err != nil {
 		return err
 	}
-	if err := s.expireUploads(time.Now().Unix()); err != nil {
-		return err
+	if !s.agreementClosed {
+		if err := s.expireUploads(time.Now().Unix()); err != nil {
+			return err
+		}
 	}
 	count, err := s.uploadNumber("SELECT count(*) FROM upload_v1 WHERE expired=0")
 	if err != nil {
@@ -94,7 +96,9 @@ func (s *Store) reopenUploadSlots() error {
 		if err != nil {
 			return err
 		}
-		if published.Code != 0 {
+		// Keep staged bytes and their charge intact on a terminal reopen;
+		// reconciliation of a closed agreement must never resume staging.
+		if published.Code != 0 || s.agreementClosed {
 			continue
 		}
 		if _, err := s.reconcileStagedPair(slot, m); err != nil {

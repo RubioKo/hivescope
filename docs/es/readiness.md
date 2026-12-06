@@ -1,4 +1,4 @@
-<!-- docs-pair: readiness; revision: 38 -->
+<!-- docs-pair: readiness; revision: 39 -->
 
 [English](../en/readiness.md) | [Español](readiness.md) | [Índice](README.md)
 
@@ -490,6 +490,13 @@ utilizan el reloj real.
    separado el catálogo y el objeto ya localizado. El proveedor autenticado
    debe denegar ambas lecturas con cero bytes de contenido. El archivo
    recuperado debe seguir intacto.
+5. Espera a que termine el proceso del proveedor. Inicia otro en la misma
+   dirección, con la misma identidad y el mismo almacén. Antes de abrirlo,
+   ajusta el reloj de prueba al último segundo de gracia. Mantén el lector
+   en ejecución con su paquete original y el localizador de objeto que ya
+   verificó. Tanto la nueva solicitud del catálogo como la del archivo deben
+   recibir una respuesta autenticada `DENIED` con cero bytes de contenido.
+   Al terminar, compara de nuevo la copia local con el original.
 
 Solo una respuesta del proveedor autenticado demuestra que rechazó la lectura
 al cerrarse el acuerdo. En el primer paso, el fallo de conexión deja sin

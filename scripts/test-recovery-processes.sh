@@ -264,6 +264,15 @@ revoke_restored_authority() {
     <"$root/observer/admin-vault-password"
 }
 
+start_expiry_provider() {
+  local phase=$1 uid=$2 profile=$3 log=$4
+  peer_namespace="$provider_namespace" as_identity "$uid" "$uid" "$profile" \
+    env HIVESCOPE_EXPIRY_PROVIDER="$phase" "$work/lan.test" -test.run '^TestIsolatedExpiryProvider$' \
+    -test.v -test.timeout 40s </dev/null >"$log" 2>&1 &
+  provider_pid=$!
+  wait_for_line "$provider_pid" 'HiveScope recovery provider ready' "$log"
+}
+
 test_agreement_expiry() {
   local root=$1 owner_uid=$2 provider_uid=$3 replacement_uid=$4
   local observer="$root/observer" replacement="$root/replacement" log="$root/observer/expiry-provider.log"
@@ -276,11 +285,7 @@ test_agreement_expiry() {
   as_identity "$replacement_uid" "$replacement_uid" "$cli_profile" python3 -I "$terminal" \
     "$work/hivescope" provider-offline <"$observer/passphrase"
 
-  peer_namespace="$provider_namespace" as_identity "$provider_uid" "$provider_uid" "$root/provider" \
-    env HIVESCOPE_EXPIRY_PROVIDER=1 "$work/lan.test" -test.run '^TestIsolatedExpiryProvider$' \
-    -test.v -test.timeout 40s </dev/null >"$log" 2>&1 &
-  provider_pid=$!
-  wait_for_line "$provider_pid" 'HiveScope recovery provider ready' "$log"
+  start_expiry_provider 1 "$provider_uid" "$root/provider" "$log"
   role expiry-writer "$owner_uid" "$owner_uid" "$root/owner" </dev/null
   as_identity "$replacement_uid" "$replacement_uid" "$cli_profile" python3 -I "$terminal" \
     "$work/hivescope" recover-at-expiry <"$observer/passphrase"
@@ -297,6 +302,15 @@ test_agreement_expiry() {
     wait_for_line "$replacement_pid" 'HiveScope replacement recovered' "$reader_log"
     compare_restored "$replacement_uid" "$replacement" "$observer/reference.bin" 3>&-
     printf 'closed\n' >&3
+    wait_for_line "$replacement_pid" 'Agreement closed: catalog and object denied with zero content bytes.' "$reader_log"
+    finish_provider "$log"
+    compare_restored "$replacement_uid" "$replacement" "$observer/reference.bin" 3>&-
+
+    # Wait for the old process to exit before rebinding the same address.
+    # The reader retains its package, device identity and verified object locator.
+    log="$observer/expiry-restarted-provider.log"
+    start_expiry_provider restart-grace "$provider_uid" "$root/provider" "$log" 3>&-
+    printf 'restarted\n' >&3
   } 3>"$observer/expiry.input"
   if ! wait "$replacement_pid"; then
     cat "$reader_log" >&2
@@ -304,7 +318,11 @@ test_agreement_expiry() {
   fi
   replacement_pid=
   finish_provider "$log"
+  local charge
+  charge=$(grep -Ex 'Published storage charge: [1-9][0-9]* bytes' "$observer/expiry-provider.log")
+  grep -Fxq "$charge" "$log"
   grep -Fx 'Agreement closed: catalog and object denied with zero content bytes.' "$reader_log"
+  grep -Fx 'Restarted provider: catalog and object denied with zero content bytes after clock rollback.' "$reader_log"
   compare_restored "$replacement_uid" "$replacement" "$observer/reference.bin"
   echo 'Agreement expiry passed: offline retry recovered at expiry, new reservation denied, copy recovered at the last second of grace and preserved at closure.'
 }

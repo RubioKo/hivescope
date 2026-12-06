@@ -1,4 +1,4 @@
-<!-- docs-pair: readiness; revision: 38 -->
+<!-- docs-pair: readiness; revision: 39 -->
 
 [English](readiness.md) | [Español](../es/readiness.md) | [Index](README.md)
 
@@ -454,6 +454,12 @@ controls the agreement clock. Network operations use real time.
 4. Exactly 168 hours after expiry, request the catalog and the already located
    object separately. The authenticated provider must refuse both reads with
    zero payload bytes. The recovered file must remain intact.
+5. Let the provider exit. Start a new process on the same address with the
+   same identity and store. Set its test clock to the last second of grace
+   before it opens the store. Keep the reader running with its original
+   package and verified object locator. It must receive an authenticated
+   `DENIED` and zero payload bytes for each fresh catalog and object request.
+   Compare the local file with the original again after both requests.
 
 Only a reply from the authenticated provider demonstrates refusal at closure.
 The connection failure in the first step leaves the remote copy's state unknown.
