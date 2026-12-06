@@ -51,6 +51,7 @@ jobs:
           grep -Fx TestInterruptedRevocationCanBeRetried <<< "$trials"
           grep -Fx TestLostReservationReplyKeepsOneCharge <<< "$trials"
           grep -Fx TestInterruptedCatalogPutKeepsStagedObject <<< "$trials"
+          grep -Fx TestClientCloseAfterPendingFinalize <<< "$trials"
           grep -Fx TestLostFinalizeReplyReturnsOriginalReceipt <<< "$trials"
           grep -Fx TestCancelAndFinalizeKeepOneOutcome <<< "$trials"
           grep -Fx TestUploadAndRecoverBoundaryFiles <<< "$trials"
