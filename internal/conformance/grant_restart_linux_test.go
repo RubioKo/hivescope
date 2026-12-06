@@ -190,24 +190,30 @@ func runGrantRestart(t *testing.T, ctx context.Context, listener *net.TCPListene
 
 func assertOldReadsDenied(t *testing.T, ctx context.Context, trial *loopbackRead, snapshot *storageformat.Snapshot) {
 	t.Helper()
+	assertEmptyReadErrors(t, ctx, trial, snapshot, 2) // DENIED
+}
+
+// Each proof must receive the expected terminal error frame followed by EOF.
+func assertEmptyReadErrors(t *testing.T, ctx context.Context, trial *loopbackRead, snapshot *storageformat.Snapshot, code byte) {
+	t.Helper()
 	pkg := trial.pkg
-	denied := []byte{0, 0, 0, 5, 8, 0x7f, 0x12, 1, 2}
+	want := []byte{0, 0, 0, 5, 8, 0x7f, 0x12, 1, code}
 	var catalogNonce [32]byte
 	err := lan.WithCatalogChallenge(ctx, pkg, trial.device, func(n [32]byte, s network.MuxedStream) error {
 		catalogNonce = n
-		return checkProofReply(s, denied, trial.signRead(1, pkg.Catalog.CatalogLocator, n))
+		return checkProofReply(s, want, trial.signRead(1, pkg.Catalog.CatalogLocator, n))
 	})
 	if err != nil {
-		t.Fatalf("expected DENIED and zero catalog bytes: %v", err)
+		t.Fatalf("expected error %02x and zero catalog bytes: %v", code, err)
 	}
 	err = lan.WithObjectChallenge(ctx, pkg, trial.device, snapshot, func(n [32]byte, s network.MuxedStream) error {
 		if n == catalogNonce {
 			return errors.New("object reused the catalog challenge")
 		}
-		return checkProofReply(s, denied, trial.signRead(2, snapshot.ObjectLocator(), n))
+		return checkProofReply(s, want, trial.signRead(2, snapshot.ObjectLocator(), n))
 	})
 	if err != nil {
-		t.Fatalf("expected DENIED and zero object bytes: %v", err)
+		t.Fatalf("expected error %02x and zero object bytes: %v", code, err)
 	}
 }
 

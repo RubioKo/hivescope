@@ -8,7 +8,6 @@ import (
 	"errors"
 	"io"
 	"sync"
-	"time"
 
 	"github.com/RubioKo/hivescope/internal/grantstore"
 	"github.com/RubioKo/hivescope/internal/storageformat"
@@ -91,7 +90,7 @@ func (a CatalogAgreement) uploadStoreBinding(id, uploader [32]byte) ([32]byte, e
 	return sha256.Sum256(append(scope, uploader[:]...)), nil
 }
 
-func openUploadProvider(dir string, id [32]byte, a CatalogAgreement, uploader [32]byte, limits grantstore.UploadLimits, create bool, clock func() time.Time) (*ReadProvider, error) {
+func openUploadProvider(dir string, id [32]byte, a CatalogAgreement, uploader [32]byte, limits grantstore.UploadLimits, create bool, clock func() clockSample) (*ReadProvider, error) {
 	binding, err := a.uploadStoreBinding(id, uploader)
 	if err != nil {
 		return nil, err
@@ -102,7 +101,7 @@ func openUploadProvider(dir string, id [32]byte, a CatalogAgreement, uploader [3
 	if create {
 		s, err = grantstore.Create(dir, binding)
 	} else {
-		s, err = grantstore.OpenAt(dir, binding, p.opened)
+		s, err = grantstore.OpenAt(dir, binding, p.opened.wall)
 	}
 	if err != nil {
 		return nil, err
@@ -211,13 +210,13 @@ func (p *ReadProvider) admitUpload(peer [32]byte, op byte, request []byte, sign 
 	u := p.upload
 	switch op {
 	case finalizeOp:
-		state, err = u.store.FinalizeUpload([16]byte(ref[32:48]), [32]byte(ref[48:]), u.limits, now, a.Expiry.Unix(), sign)
+		state, err = u.store.FinalizeUpload([16]byte(ref[32:48]), [32]byte(ref[48:]), u.limits, now.wall, a.Expiry.Unix(), sign)
 	case cancelOp:
-		state, err = u.store.CancelUpload([16]byte(ref[32:48]), [32]byte(ref[48:]), now.Unix())
+		state, err = u.store.CancelUpload([16]byte(ref[32:48]), [32]byte(ref[48:]), now.wall.Unix())
 	case statusOp:
-		state, err = u.store.UploadStatus([16]byte(ref[32:48]), [32]byte(ref[48:]), now.Unix())
+		state, err = u.store.UploadStatus([16]byte(ref[32:48]), [32]byte(ref[48:]), now.wall.Unix())
 	case reserveOp:
-		state, err = u.store.ReserveUpload(manifest, u.limits, now.Unix(), a.Expiry.Unix())
+		state, err = u.store.ReserveUpload(manifest, u.limits, now.wall.Unix(), a.Expiry.Unix())
 	}
 	return state, uploadErrorCode(err)
 }
@@ -232,7 +231,7 @@ func (p *ReadProvider) checkUploader(peer [32]byte) byte {
 	return 0
 }
 
-func (p *ReadProvider) checkUploadReference(ref [80]byte, now time.Time) byte {
+func (p *ReadProvider) checkUploadReference(ref [80]byte, now clockSample) byte {
 	a := p.agreement
 	if [16]byte(ref[:16]) != a.FolderID || [16]byte(ref[16:32]) != a.AgreementID {
 		return 2

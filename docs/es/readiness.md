@@ -1,4 +1,4 @@
-<!-- docs-pair: readiness; revision: 40 -->
+<!-- docs-pair: readiness; revision: 41 -->
 
 [English](../en/readiness.md) | [Español](readiness.md) | [Índice](README.md)
 
@@ -486,11 +486,20 @@ utilizan el reloj real.
 3. Un segundo antes de que terminen los siete días de gracia de lectura,
    repite la recuperación con el mismo paquete. Los bytes recuperados deben
    seguir coincidiendo con el original.
-4. Cuando se cumplan exactamente 168 horas desde el vencimiento, solicita por
+4. Sin salir de ese último segundo de gracia, adelanta solo la hora UTC
+   de prueba del proveedor hasta una hora después del cierre. Mantén el tiempo
+   monotónico en su última lectura válida. Solicita el catálogo y el objeto
+   ya localizado por conexiones autenticadas independientes. Cada solicitud
+   debe recibir `UNAVAILABLE` y cero bytes de contenido. El acuerdo debe
+   seguir abierto y el espacio contabilizado debe mantenerse.
+5. Corrige la hora al último segundo de gracia. Recupera el archivo en un
+   destino nuevo con el mismo paquete, permiso e identidad de dispositivo.
+   Compara el resultado byte por byte con la referencia independiente.
+6. Cuando se cumplan exactamente 168 horas desde el vencimiento, solicita por
    separado el catálogo y el objeto ya localizado. El proveedor autenticado
    debe denegar ambas lecturas con cero bytes de contenido. El archivo
    recuperado debe seguir intacto.
-5. Espera a que termine el proceso del proveedor. Inicia otro en la misma
+7. Espera a que termine el proceso del proveedor. Inicia otro en la misma
    dirección, con la misma identidad y el mismo almacén. Antes de abrirlo,
    ajusta el reloj de prueba al último segundo de gracia. Mantén el lector
    en ejecución con su paquete original y el localizador de objeto que ya

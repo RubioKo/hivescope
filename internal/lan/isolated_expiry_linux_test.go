@@ -53,15 +53,24 @@ func TestIsolatedExpiryProvider(t *testing.T) {
 	expiry := enrollment.Agreement.Expiry
 	closure := expiry.Add(7 * 24 * time.Hour)
 	lastGrace := closure.Add(-time.Second)
-	instants := []time.Time{expiry, lastGrace, closure}
-	exchanges := 3
-	var clock func() time.Time
+	type phase struct {
+		wall, elapsedTo time.Time
+		exchanges       int
+		wantClosed      bool
+	}
+	phases := []phase{
+		{expiry, expiry, 3, false},
+		{lastGrace, lastGrace, 3, false},
+		{closure.Add(time.Hour), lastGrace, 2, false}, // only wall time jumps
+		{lastGrace, lastGrace, 2, false},              // correct it and recover again
+		{closure, closure, 3, true},
+	}
+	var clock func() clockSample
 	if mode == "restart-grace" {
 		// Reopen at the exact instant at which the previous reader succeeded.
 		// Supply the clock before opening SQLite and restoring the signed grant.
-		clock = func() time.Time { return lastGrace }
-		instants = []time.Time{lastGrace}
-		exchanges = 2 // independent catalog and object proofs
+		clock = func() clockSample { return clockSample{wall: lastGrace, monotonic: lastGrace} }
+		phases = []phase{{lastGrace, lastGrace, 2, true}} // independent catalog and object proofs
 	}
 	p, err := openUploadProvider("store", enrollment.StoreID, enrollment.Agreement, enrollment.UploaderKey, limits, false, clock)
 	if err != nil {
@@ -88,7 +97,7 @@ func TestIsolatedExpiryProvider(t *testing.T) {
 	fmt.Printf("Published storage charge: %d bytes\n", initial)
 	if mode == "restart-grace" {
 		closed, err := p.store.AgreementClosed()
-		if err != nil || !closed || !enrollment.Agreement.readable(p.policyTime()) {
+		if err != nil || !closed || !enrollment.Agreement.readable(p.policyTime().wall) {
 			t.Fatalf("expected persisted closure with clock inside grace: closed=%v err=%v", closed, err)
 		}
 	}
@@ -104,22 +113,26 @@ func TestIsolatedExpiryProvider(t *testing.T) {
 		t.Fatal(err)
 	}
 	fmt.Println("HiveScope recovery provider ready")
-	for _, instant := range instants {
-		// Advance wall and monotonic time together from the actual store open.
-		// Socket, TLS and proof deadlines continue to use real elapsed time.
-		sample := p.opened.Add(instant.Sub(p.opened))
-		p.policyClock = func() time.Time { return sample }
-		for range exchanges {
+	for _, step := range phases {
+		// The monotonic sample advances from the original store open. Socket,
+		// TLS and proof deadlines use the real clock in every phase.
+		sample := clockSample{wall: step.wall, monotonic: p.opened.monotonic.Add(step.elapsedTo.Sub(p.opened.wall))}
+		p.policyClock = func() clockSample { return sample }
+		for range step.exchanges {
 			conn, err := listener.Accept()
 			if err != nil {
 				t.Fatal(err)
 			}
 			if err := p.ServeRead(ctx, conn, host); err != nil {
-				t.Fatalf("serving at %s: %v", instant, err)
+				t.Fatalf("serving at wall time %s (elapsed to %s): %v", step.wall, step.elapsedTo, err)
 			}
 		}
+		if closed, err := p.store.AgreementClosed(); err != nil || closed != step.wantClosed {
+			t.Fatalf("agreement closure at wall time %s (elapsed to %s): got %v, want %v, err=%v",
+				step.wall, step.elapsedTo, closed, step.wantClosed, err)
+		}
 		if stored := measure(); stored != initial {
-			t.Fatalf("stored charge changed at %s: got %d, want %d", instant, stored, initial)
+			t.Fatalf("stored charge changed at %s: got %d, want %d", step.wall, stored, initial)
 		}
 	}
 }

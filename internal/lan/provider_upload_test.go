@@ -19,7 +19,6 @@ func TestReservationRefusalsPrecedeLookupAndAllocation(t *testing.T) {
 	p := &ReadProvider{
 		agreement: CatalogAgreement{ProviderKey: host, FolderID: [16]byte(m[84:100]), AgreementID: [16]byte(m[100:116]),
 			Start: time.Now().Add(-time.Hour), Expiry: time.Now().Add(time.Hour)},
-		opened: time.Now(),
 		upload: &uploadAdmission{writer: writer},
 	}
 	ref := uploadReference(m)

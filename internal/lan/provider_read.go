@@ -227,7 +227,7 @@ func (p *ReadProvider) authorizedItem(request []byte, nonce, replacement [32]byt
 		return nil, code
 	}
 	if p.upload != nil {
-		file, size, err := p.upload.store.OpenPublishedItem(request[0], [32]byte(request[41:73]), now.Unix())
+		file, size, err := p.upload.store.OpenPublishedItem(request[0], [32]byte(request[41:73]), now.wall.Unix())
 		if errors.Is(err, grantstore.ErrUploadDenied) {
 			return nil, 2
 		}
@@ -265,7 +265,7 @@ func (p *ReadProvider) releaseRead(send func(byte, []byte) error, request []byte
 	sendCurrent := func(op byte, payload []byte) error {
 		p.mu.RLock()
 		now := p.policyTime()
-		if p.store != nil && !now.Before(p.agreement.graceEnd()) {
+		if p.store != nil && !now.wall.Before(p.agreement.graceEnd()) {
 			// Finish any admitted frame before committing a terminal decision.
 			p.mu.RUnlock()
 			p.mu.Lock()

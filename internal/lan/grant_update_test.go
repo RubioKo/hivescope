@@ -84,7 +84,7 @@ func TestGrantUpdateFailsClosed(t *testing.T) {
 	}
 	checkReply(revocation, nil, 7) // An in-memory provider cannot confirm durability.
 	s := &uncertainGrantStore{record: initial}
-	p.opened = now
+	p.opened = clockSample{wall: now, monotonic: now}
 	p.store = s
 	checkReply(revocation, []byte{1}, 1) // A second frame or trailing data forbids mutation.
 	badSig := bytes.Clone(revocation)

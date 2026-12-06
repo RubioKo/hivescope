@@ -26,7 +26,7 @@ func (p *ReadProvider) beginPut(peer [32]byte, request []byte) (*grantstore.PutW
 	if code := p.checkUploadReference(ref, now); code != 0 {
 		return nil, state, code
 	}
-	writer, state, err := p.upload.store.BeginPut([16]byte(ref[32:48]), [32]byte(ref[48:]), request[80], p.upload.limits, now)
+	writer, state, err := p.upload.store.BeginPut([16]byte(ref[32:48]), [32]byte(ref[48:]), request[80], p.upload.limits, now.wall)
 	return writer, state, uploadErrorCode(err)
 }
 
