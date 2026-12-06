@@ -162,15 +162,6 @@ func runIsolatedReplacement(t *testing.T, role string) {
 			return err
 		}
 		fmt.Println("HiveScope replacement recovered")
-		// The observer compares the saved bytes and signals the specific reason
-		// these same proofs should now fail on the pinned provider.
-		expected := "revoked\n"
-		if role == "expiry-reader" {
-			expected = "closed\n"
-		}
-		if err := readObserverSignal(input, expected); err != nil {
-			return err
-		}
 		raw, err := public.Raw()
 		if err != nil {
 			return err
@@ -178,6 +169,16 @@ func runIsolatedReplacement(t *testing.T, role string) {
 		key := ed25519.NewKeyFromSeed(pkg.RecoverySeed[:])
 		defer clear(key)
 		client := loopbackRead{pkg: pkg, device: device, deviceKey: [32]byte(raw), recovery: key}
+		expected := "revoked\n"
+		if role == "expiry-reader" {
+			if err := recoverAfterClockCorrection(t, ctx, input, &client, snapshot); err != nil {
+				return err
+			}
+			expected = "closed\n"
+		}
+		if err := readObserverSignal(input, expected); err != nil {
+			return err
+		}
 		assertOldReadsDenied(t, ctx, &client, snapshot)
 		err = lan.RecoverFileTo(ctx, pkg, device, destination, true, "restore-state")
 		if !errors.Is(err, lan.ErrReadDenied) {
@@ -203,4 +204,29 @@ func runIsolatedReplacement(t *testing.T, role string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+func recoverAfterClockCorrection(t *testing.T, ctx context.Context, input *bufio.Reader, client *loopbackRead, snapshot *storageformat.Snapshot) error {
+	t.Helper()
+	if err := readObserverSignal(input, "clock-jump\n"); err != nil {
+		return err
+	}
+	assertEmptyReadErrors(t, ctx, client, snapshot, 7) // UNAVAILABLE
+	fmt.Println("Clock jump: catalog and object UNAVAILABLE with zero content bytes.")
+	if err := readObserverSignal(input, "clock-corrected\n"); err != nil {
+		return err
+	}
+	const destination = "after-clock-correction.bin"
+	state, err := storageformat.PrepareNewRestore(destination)
+	if err != nil {
+		return err
+	}
+	if err := lan.RecoverFileTo(ctx, client.pkg, client.device, destination, false, state); err != nil {
+		return err
+	}
+	if err := storageformat.DiscardRestoreState(state); err != nil {
+		return err
+	}
+	fmt.Println("HiveScope replacement recovered after clock correction")
+	return nil
 }

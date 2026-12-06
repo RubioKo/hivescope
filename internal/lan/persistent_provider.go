@@ -57,7 +57,7 @@ func CreatePersistentReadProvider(dir string, storeID [32]byte, agreement Catalo
 		return nil, err
 	}
 	p.opened = p.policyTime()
-	if !agreement.readable(p.opened) {
+	if !agreement.readable(p.opened.wall) {
 		return nil, ErrGrantDenied
 	}
 	store, err := grantstore.Create(dir, binding)
@@ -128,7 +128,7 @@ func (p *ReadProvider) restoreGrant(store grantPersistence) error {
 	if grant.generation == 0 && p.upload == nil {
 		return errInvalidGrant
 	}
-	if p.opened.IsZero() {
+	if p.opened.wall.IsZero() {
 		p.opened = p.policyTime()
 	}
 	p.store = store

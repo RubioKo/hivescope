@@ -112,7 +112,7 @@ func TestReadCrossingGraceBoundaryRequiresDurableClosure(t *testing.T) {
 		t.Fatal(err)
 	}
 	current := a.graceEnd().Add(-time.Second)
-	p.policyClock = func() time.Time { return current }
+	p.policyClock = func() clockSample { return clockSample{wall: current, monotonic: current} }
 	request := make([]byte, 73)
 	request[0] = catalogKind
 	binary.BigEndian.PutUint64(request[33:41], 1)

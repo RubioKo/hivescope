@@ -301,6 +301,12 @@ test_agreement_expiry() {
     cat "$observer/passphrase" >&3
     wait_for_line "$replacement_pid" 'HiveScope replacement recovered' "$reader_log"
     compare_restored "$replacement_uid" "$replacement" "$observer/reference.bin" 3>&-
+    printf 'clock-jump\n' >&3
+    wait_for_line "$replacement_pid" 'Clock jump: catalog and object UNAVAILABLE with zero content bytes.' "$reader_log"
+    compare_restored "$replacement_uid" "$replacement" "$observer/reference.bin" 3>&-
+    printf 'clock-corrected\n' >&3
+    wait_for_line "$replacement_pid" 'HiveScope replacement recovered after clock correction' "$reader_log"
+    compare_restored "$replacement_uid" "$replacement" "$observer/reference.bin" after-clock-correction.bin 3>&-
     printf 'closed\n' >&3
     wait_for_line "$replacement_pid" 'Agreement closed: catalog and object denied with zero content bytes.' "$reader_log"
     finish_provider "$log"
@@ -324,6 +330,7 @@ test_agreement_expiry() {
   grep -Fx 'Agreement closed: catalog and object denied with zero content bytes.' "$reader_log"
   grep -Fx 'Restarted provider: catalog and object denied with zero content bytes after clock rollback.' "$reader_log"
   compare_restored "$replacement_uid" "$replacement" "$observer/reference.bin"
+  echo 'Clock jump trial passed: catalog and object returned UNAVAILABLE with zero content bytes; the same package recovered an identical file after clock correction.'
   echo 'Agreement expiry passed: offline retry recovered at expiry, new reservation denied, copy recovered at the last second of grace and preserved at closure.'
 }
 

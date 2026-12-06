@@ -1,4 +1,4 @@
-<!-- docs-pair: readiness; revision: 40 -->
+<!-- docs-pair: readiness; revision: 41 -->
 
 [English](readiness.md) | [Español](../es/readiness.md) | [Index](README.md)
 
@@ -451,10 +451,18 @@ controls the agreement clock. Network operations use real time.
    the original byte for byte.
 3. One second before the seven-day read grace ends, repeat the recovery with
    the same package. The recovered bytes must still match the original.
-4. Exactly 168 hours after expiry, request the catalog and the already located
+4. While still in that last second of grace, advance only the provider's test
+   wall clock to one hour past closure. Keep monotonic elapsed time at the last valid
+   reading. Request the catalog and the previously located object on separate
+   authenticated connections. Each must return `UNAVAILABLE` and zero content
+   bytes. The agreement must stay open and the storage charge must stay the same.
+5. Correct the clock to the last second of grace. Recover into a new file
+   using the same package, grant and device identity. Compare the result
+   byte for byte with the independent reference.
+6. Exactly 168 hours after expiry, request the catalog and the already located
    object separately. The authenticated provider must refuse both reads with
    zero payload bytes. The recovered file must remain intact.
-5. Let the provider exit. Start a new process on the same address with the
+7. Let the provider exit. Start a new process on the same address with the
    same identity and store. Set its test clock to the last second of grace
    before it opens the store. Keep the reader running with its original
    package and verified object locator. It must receive an authenticated

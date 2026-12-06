@@ -48,12 +48,19 @@ func (item CommittedItem) owned(minSize, maxSize int) CommittedItem {
 	return item
 }
 
+// The system provides both readings in one time.Now call. Keep them paired
+// so an adjustment to wall time can be compared with monotonic elapsed time.
+type clockSample struct {
+	wall      time.Time
+	monotonic time.Time
+}
+
 // ReadProvider serves sealed items for one enrolled agreement. Persistent
 // providers serialize durable updates and read admission under the same lock.
 type ReadProvider struct {
 	agreement   CatalogAgreement
-	opened      time.Time        // wall and monotonic samples at durable store open
-	policyClock func() time.Time // nil uses the system clock for agreement and storage policy
+	opened      clockSample        // baseline at durable store open
+	policyClock func() clockSample // nil uses the system clock for agreement and storage policy
 	catalog     CommittedCatalog
 	object      *CommittedObject // absent on catalog-only providers
 	upload      *uploadAdmission // when present, the store indexes the published pairs
@@ -69,16 +76,17 @@ type ReadProvider struct {
 
 type CatalogProvider = ReadProvider
 
-func (p *ReadProvider) policyTime() time.Time {
+func (p *ReadProvider) policyTime() clockSample {
 	if p.policyClock != nil {
 		return p.policyClock()
 	}
-	return time.Now()
+	now := time.Now()
+	return clockSample{wall: now, monotonic: now}
 }
 
 // An already recorded closure is independent of the clock. A new terminal
 // decision needs a trusted sample and a durable commit before returning DENIED.
-func (p *ReadProvider) agreementAccess(now time.Time) byte {
+func (p *ReadProvider) agreementAccess(now clockSample) byte {
 	if p.store != nil {
 		closed, err := p.store.AgreementClosed()
 		if err != nil {
@@ -87,16 +95,17 @@ func (p *ReadProvider) agreementAccess(now time.Time) byte {
 		if closed {
 			return 2
 		}
-		drift := (now.Unix() - p.opened.Unix()) - int64(now.Sub(p.opened)/time.Second)
+		elapsed := now.monotonic.Sub(p.opened.monotonic)
+		drift := (now.wall.Unix() - p.opened.wall.Unix()) - int64(elapsed/time.Second)
 		if drift < -2 || drift > 2 {
 			return 7
 		}
 	}
-	if p.agreement.readable(now) {
+	if p.agreement.readable(now.wall) {
 		return 0
 	}
-	if p.store != nil && !now.Before(p.agreement.graceEnd()) {
-		if err := p.store.CloseAgreement(now); err != nil {
+	if p.store != nil && !now.wall.Before(p.agreement.graceEnd()) {
+		if err := p.store.CloseAgreement(now.wall); err != nil {
 			return 7
 		}
 	}
