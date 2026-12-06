@@ -165,6 +165,9 @@ func (s *Store) CompleteRevocation(signed []byte) error {
 	if s.db == nil {
 		return os.ErrClosed
 	}
+	if s.agreementClosed {
+		return ErrUploadDenied
+	}
 	if s.pending == nil || !bytes.Equal(signed, s.pending.target[:]) {
 		return errors.New("retry differs from the pending revocation")
 	}

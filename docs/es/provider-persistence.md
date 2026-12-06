@@ -1,4 +1,4 @@
-<!-- docs-pair: provider-persistence; revision: 8 -->
+<!-- docs-pair: provider-persistence; revision: 9 -->
 
 [English](../en/provider-persistence.md) | [Español](provider-persistence.md) | [Índice](README.md)
 
@@ -121,6 +121,10 @@ y la cancelación comparten el mismo procedimiento de limpieza. Si la cancelaci�
 llega después de publicar, devuelve el recibo histórico incluso cuando uno de
 los archivos ha dejado de estar disponible.
 
+Al cierre definitivo, el proveedor registra la hora en la que observó el
+cierre y actualiza el esquema SQLite a la versión 5 en la misma transacción.
+Las versiones anteriores del proveedor rechazan este esquema al reabrir el almacén.
+
 Este almacén conserva hasta 64 identificadores de solicitud, sujetos a un
 límite local menor. Redondea por separado el tamaño de cada elemento y
 presupuesta bloques adicionales para los segmentos de archivo y las entradas
@@ -203,6 +207,14 @@ Entretanto se mantienen contabilizadas las reservas y los bytes ocupados.
 Una fecha futura inverosímil no puede activar la recolección de datos. Volver
 a verificar la hora antes de eliminar archivos por vencimiento. Los plazos
 de streams y retos usan tiempo transcurrido y se descartan al reiniciar.
+
+En un acuerdo de plazo fijo, la primera decisión que observa el cierre
+definitivo debe guardarlo antes de comunicarlo a un par. Al reabrir el
+mismo almacén, se conserva esa decisión aunque el reloj marque el último
+segundo de gracia. El proveedor autenticado responde `DENIED` con cero bytes
+de contenido al solicitar el catálogo o el objeto. La decisión depende
+únicamente del cierre registrado. Los bytes confirmados y el espacio que
+ocupan se conservan durante este reinicio.
 
 ## De la reserva a la publicación
 

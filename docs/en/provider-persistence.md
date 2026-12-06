@@ -1,4 +1,4 @@
-<!-- docs-pair: provider-persistence; revision: 8 -->
+<!-- docs-pair: provider-persistence; revision: 9 -->
 
 [English](provider-persistence.md) | [Español](../es/provider-persistence.md) | [Index](README.md)
 
@@ -110,6 +110,10 @@ expired IDs and signed receipts. Expiry and cancellation share the same
 cleanup procedure. A cancellation that arrives after publication returns the
 historical receipt even if one of the files has since become unavailable.
 
+At final closure, the provider records the observation time and advances the
+SQLite schema to version 5 in the same transaction. Earlier provider versions
+reject this schema when reopening the store.
+
 This store retains up to 64 request IDs, subject to a lower local limit.
 It rounds each item separately and budgets extra blocks for file extents
 and directory entries. On a 4 KiB allocation unit the five-byte example
@@ -180,6 +184,13 @@ decision sees `UNAVAILABLE`. Keep reservations and occupied bytes accounted
 for in the meantime. In particular, an implausible future date cannot trigger
 garbage collection. Verify time again before destructive expiry cleanup.
 Stream and challenge timeouts use elapsed time and do not survive restart.
+
+For a fixed-term agreement, the first decision that observes final closure
+must persist it before reporting closure to a peer. Reopening the same store
+must preserve that decision even if the new clock reads the last second of
+grace. The authenticated provider returns `DENIED` with zero payload bytes
+for catalog and object requests. This decision depends only on the recorded
+closure. Keep the committed bytes and their charge through this restart.
 
 ## From reservation to publication
 

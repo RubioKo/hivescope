@@ -19,10 +19,14 @@ import (
 )
 
 // The isolated trial launches this test binary as the provider. The same
-// confirmed agreement, durable store and grant serve all three boundaries.
+// confirmed agreement, durable store and grant serve the boundaries and restart.
 func TestIsolatedExpiryProvider(t *testing.T) {
-	if os.Getenv("HIVESCOPE_EXPIRY_PROVIDER") != "1" {
+	mode := os.Getenv("HIVESCOPE_EXPIRY_PROVIDER")
+	if mode == "" {
 		t.Skip("run bash scripts/test-recovery-processes.sh")
+	}
+	if mode != "1" && mode != "restart-grace" {
+		t.Fatal("unknown expiry provider role")
 	}
 	if os.Geteuid() == 0 {
 		t.Fatal("expiry provider must run unprivileged")
@@ -46,7 +50,20 @@ func TestIsolatedExpiryProvider(t *testing.T) {
 		HostBytes: 64 << 20, AgreementBytes: 64 << 20, RequesterBytes: 64 << 20,
 		FreeMargin: 1 << 20, MaxRequests: 2,
 	}
-	p, err := OpenUploadProvider("store", enrollment.StoreID, enrollment.Agreement, enrollment.UploaderKey, limits)
+	expiry := enrollment.Agreement.Expiry
+	closure := expiry.Add(7 * 24 * time.Hour)
+	lastGrace := closure.Add(-time.Second)
+	instants := []time.Time{expiry, lastGrace, closure}
+	exchanges := 3
+	var clock func() time.Time
+	if mode == "restart-grace" {
+		// Reopen at the exact instant at which the previous reader succeeded.
+		// Supply the clock before opening SQLite and restoring the signed grant.
+		clock = func() time.Time { return lastGrace }
+		instants = []time.Time{lastGrace}
+		exchanges = 2 // independent catalog and object proofs
+	}
+	p, err := openUploadProvider("store", enrollment.StoreID, enrollment.Agreement, enrollment.UploaderKey, limits, false, clock)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,6 +85,13 @@ func TestIsolatedExpiryProvider(t *testing.T) {
 		return stored
 	}
 	initial := measure()
+	fmt.Printf("Published storage charge: %d bytes\n", initial)
+	if mode == "restart-grace" {
+		closed, err := p.store.AgreementClosed()
+		if err != nil || !closed || !enrollment.Agreement.readable(p.policyTime()) {
+			t.Fatalf("expected persisted closure with clock inside grace: closed=%v err=%v", closed, err)
+		}
+	}
 	listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(192, 0, 2, 2), Port: 4001})
 	if err != nil {
 		t.Fatal(err)
@@ -80,16 +104,12 @@ func TestIsolatedExpiryProvider(t *testing.T) {
 		t.Fatal(err)
 	}
 	fmt.Println("HiveScope recovery provider ready")
-	expiry := enrollment.Agreement.Expiry
-	closure := expiry.Add(7 * 24 * time.Hour)
-	for _, instant := range []time.Time{expiry, closure.Add(-time.Second), closure} {
+	for _, instant := range instants {
 		// Advance wall and monotonic time together from the actual store open.
 		// Socket, TLS and proof deadlines continue to use real elapsed time.
-		sample := p.upload.opened.Add(instant.Sub(p.upload.opened))
+		sample := p.opened.Add(instant.Sub(p.opened))
 		p.policyClock = func() time.Time { return sample }
-		// At expiry: one RESERVE and two recovery reads. At each remaining
-		// boundary: three reads from the replacement, including direct probes.
-		for range 3 {
+		for range exchanges {
 			conn, err := listener.Accept()
 			if err != nil {
 				t.Fatal(err)

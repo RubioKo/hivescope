@@ -242,7 +242,7 @@ func (s *Store) OpenPublishedItem(kind byte, locator [32]byte, now int64) (*os.F
 func (s *Store) UploadAccounting() (uint64, uint64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.uploadReady(s.lastUTC); err != nil {
+	if err := s.checkUploadIndex(s.lastUTC); err != nil {
 		return 0, 0, err
 	}
 	reserved, err := s.uploadNumber("SELECT coalesce(sum(charge),0) FROM upload_v1 WHERE length(receipt)=0 AND (expired=0 OR cleanup=1)")
