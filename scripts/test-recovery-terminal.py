@@ -225,9 +225,14 @@ def main():
     passphrase = sys.stdin.buffer.readline().removesuffix(b"\n")
     if not passphrase:
         raise RuntimeError("missing synthetic passphrase")
-    if sys.argv[2:] in (["provider-offline"], ["recover-at-expiry"]):
-        destination = Path("at-expiry.bin")
+    if sys.argv[2:] in (["provider-offline"], ["recover-at-expiry"], ["recover-after-retry"]):
+        after_retry = sys.argv[2] == "recover-after-retry"
+        destination = Path("recovered.bin" if after_retry else "at-expiry.bin")
         before = set(Path(".").iterdir())
+        if after_retry and (before != {Path("snapshot.hsrp")}
+                            or os.access("../owner/source.bin", os.R_OK)
+                            or os.access("../observer/reference.bin", os.R_OK)):
+            raise RuntimeError("the replacement must start with only its package and no access to the original")
         if destination in before:
             raise RuntimeError("expected a fresh recovery destination")
         command = [binary, "recover", "--package", "snapshot.hsrp", "--destination", str(destination)]
@@ -238,7 +243,7 @@ def main():
                     or b"denied the read" in output or before != set(Path(".").iterdir())):
                 raise trial_failure("expected an unreachable provider and no local save", status, output, passphrase)
         elif status != 0 or b"File recovered." not in output.splitlines() or not destination.is_file():
-            raise trial_failure("authorized recovery failed at agreement expiry", status, output, passphrase)
+            raise trial_failure("authorized recovery failed", status, output, passphrase)
         return
     if len(sys.argv) == 3 and sys.argv[2] in (
         "verify-save", "verify-disconnected", "verify-reconnected", "verify-revoked", "verify-disk-full",

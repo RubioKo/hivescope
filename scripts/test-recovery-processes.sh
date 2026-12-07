@@ -131,6 +131,13 @@ compare_restored() {
   as_identity "$uid" "$uid" "$profile" cat -- "$filename" | cmp -- "$reference" -
 }
 
+handoff_recovery_package() {
+  local root=$1 owner_uid=$2 replacement_uid=$3
+  sudo -n install -d -m 0700 -o "$replacement_uid" -g "$replacement_uid" "$root/replacement"
+  as_identity "$owner_uid" "$owner_uid" "$root/owner" cat snapshot.hsrp |
+    as_identity "$replacement_uid" "$replacement_uid" "$root/replacement" sh -c 'cat >snapshot.hsrp'
+}
+
 verify_on_full_disk() {
   local root=$1 uid=$2
   local image="$root/observer/replacement.ext4" volume="$root/disk-volume"
@@ -299,9 +306,10 @@ start_reservation_provider() {
 }
 
 test_concurrent_reservations() {
-  local root=$1 owner_uid=$2 provider_uid=$3
+  local root=$1 owner_uid=$2 provider_uid=$3 replacement_uid=$4
   local observer="$root/observer" owner_log="$root/observer/reserve-owner.log"
   local first_log="$observer/provider.log" reopened_log="$observer/reopened.log" charge
+  local recovery_log="$observer/recovery.log"
 
   mkdir -m 0700 "$root/provider-volume"
   fallocate -l 96M -- "$observer/provider.ext4"
@@ -312,6 +320,7 @@ test_concurrent_reservations() {
     <"$observer/restart.input" >"$owner_log" 2>&1 &
   replacement_pid=$!
   {
+    cat "$observer/passphrase" >&3
     wait_for_line "$replacement_pid" 'Concurrent RESERVE: one PENDING and one CAPACITY.' "$owner_log"
     wait_for_line "$replacement_pid" 'Winning PUT: all DATA sent; END held.' "$owner_log"
     wait_for_line "$provider_pid" 'Winning PUT: provider volume full before END.' "$first_log"
@@ -339,6 +348,17 @@ test_concurrent_reservations() {
   charge=$(grep -Ex 'Last-space reserved charge: [1-9][0-9]* bytes' "$first_log")
   grep -Fx "$charge" "$reopened_log"
   grep -Fx "After disk-full retry: one stored charge of ${charge#Last-space reserved charge: }; zero reserved." "$reopened_log"
+
+  # The owner has exited. Only the observer can open the original reference.
+  handoff_recovery_package "$root" "$owner_uid" "$replacement_uid"
+  start_reservation_provider last-space-recovery-provider "$root" "$provider_uid" "$recovery_log"
+  as_identity "$replacement_uid" "$replacement_uid" "$root/replacement" python3 -I \
+    "$work/test-recovery-terminal.py" "$work/hivescope" recover-after-retry <"$observer/passphrase"
+  finish_provider "$recovery_log"
+  grep -Fx "After second restart and recovery: one stored charge of ${charge#Last-space reserved charge: }; zero reserved." "$recovery_log"
+  compare_restored "$replacement_uid" "$root/replacement" "$observer/reference.bin" recovered.bin
+  printf 'After second restart: replacement recovered the retried upload; all %d plaintext bytes match the original.\n' \
+    "$(stat -c %s -- "$observer/reference.bin")"
 }
 
 test_reduced_upload_quota() {
@@ -461,15 +481,15 @@ run_case() {
   role setup "$(id -u)" "$(id -g)" "$observer" </dev/null
   as_identity "$owner_uid" "$owner_uid" "$owner" sh -c 'cat >enrollment.json' <"$observer/owner/enrollment.json"
   as_identity "$provider_uid" "$provider_uid" "$provider" sh -c 'cat >enrollment.json' <"$observer/provider/enrollment.json"
-  if [[ "$name" == reservations ]]; then
-    test_concurrent_reservations "$root" "$owner_uid" "$provider_uid"
-    return
-  fi
-
   head -c "$bytes" /dev/urandom >"$observer/reference.bin"
   [[ "$(stat -c %s -- "$observer/reference.bin")" == "$bytes" ]]
   { od -An -v -N32 -tx1 /dev/urandom | tr -d ' \n'; echo; } >"$observer/passphrase"
   as_identity "$owner_uid" "$owner_uid" "$owner" sh -c 'cat >source.bin' <"$observer/reference.bin"
+
+  if [[ "$name" == reservations ]]; then
+    test_concurrent_reservations "$root" "$owner_uid" "$provider_uid" "$replacement_uid"
+    return
+  fi
 
   if [[ "$name" == multiblock ]]; then
     test_reduced_upload_quota "$root" "$owner_uid" "$provider_uid"
@@ -487,9 +507,7 @@ run_case() {
   as_identity "$provider_uid" "$provider_uid" "$provider" test -s store/grants.sqlite
   test -f "$observer/reference.bin"
   test -s "$observer/passphrase"
-  sudo -n install -d -m 0700 -o "$replacement_uid" -g "$replacement_uid" "$replacement"
-  as_identity "$owner_uid" "$owner_uid" "$owner" cat snapshot.hsrp |
-    as_identity "$replacement_uid" "$replacement_uid" "$replacement" sh -c 'cat >snapshot.hsrp'
+  handoff_recovery_package "$root" "$owner_uid" "$replacement_uid"
   if [[ "$name" == expiry ]]; then
     test_agreement_expiry "$root" "$owner_uid" "$provider_uid" "$replacement_uid"
     return
@@ -641,7 +659,8 @@ run_case() {
   fi
 }
 
-run_case reservations 0 "$((first_uid + 13))"
+# Eight 16-byte authentication tags bring this encrypted object to 32 MiB.
+run_case reservations "$((32 * 1024 * 1024 - 8 * 16))" "$((first_uid + 13))"
 run_case empty 0 "$first_uid"
 run_case multiblock 4194305 "$((first_uid + 3))"
 run_case cli 4194305 "$((first_uid + 6))"

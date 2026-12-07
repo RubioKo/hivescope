@@ -1,4 +1,4 @@
-<!-- docs-pair: readiness; revision: 45 -->
+<!-- docs-pair: readiness; revision: 46 -->
 
 [English](readiness.md) | [Español](../es/readiness.md) | [Index](README.md)
 
@@ -506,6 +506,14 @@ the provider key and the original manifest, then repeat `FINALIZE`. Both
 replies must contain the same receipt byte for byte. After each reply, the
 provider must count the original charge once as stored, with zero bytes
 reserved.
+
+Once the provider acknowledges the owner's signed read grant, stop the owner
+and restart the provider a second time on the same ext4 volume. Give a fresh
+replacement profile only the winning copy's encrypted recovery package.
+Supply its passphrase to `hivescope recover`, which must read the catalog and
+object over the virtual LAN. The observer compares the recovered file byte
+for byte with its private reference of 33,554,304 random bytes. After the
+reads, the provider must still report one stored charge and zero bytes reserved.
 
 ### Lower the provider's quota with a reservation pending (D6)
 

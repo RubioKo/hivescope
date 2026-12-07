@@ -41,6 +41,9 @@ func (g *putEndGate) Read([]byte) (int, error) {
 
 func runIsolatedReservationOwner(t *testing.T) {
 	t.Helper()
+	observer := bufio.NewReader(os.Stdin)
+	passphrase := isolatedPassphrase(t, observer)
+	defer clear(passphrase)
 	var owner ownerEnrollment
 	readIsolatedEnrollment(t, &owner)
 	a := owner.Agreement
@@ -48,9 +51,15 @@ func runIsolatedReservationOwner(t *testing.T) {
 	endpoint := netip.MustParseAddrPort(isolatedRecoveryAddress)
 	var manifests [2][276]byte
 	var objects [2]bytes.Buffer
-	var catalogs [2][]byte
+	var snapshots [2]*storageformat.SealedSnapshot
 	// Eight authenticated blocks add sixteen bytes each, for exactly 32 MiB sealed.
-	plaintext := make([]byte, lastSpaceObjectBytes-16*(lastSpaceObjectBytes/fixtureBlockSize))
+	plaintext, err := os.ReadFile("source.bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plaintext) != lastSpaceObjectBytes-16*(lastSpaceObjectBytes/fixtureBlockSize) {
+		t.Fatalf("unexpected source size: %d bytes", len(plaintext))
+	}
 	for i := range manifests {
 		objects[i].Grow(lastSpaceObjectBytes)
 		snapshot, err := storageformat.SealSnapshot(bytes.NewReader(plaintext), uint64(len(plaintext)), "race.bin",
@@ -69,7 +78,7 @@ func runIsolatedReservationOwner(t *testing.T) {
 			t.Fatal(err)
 		}
 		manifests[i] = m
-		catalogs[i] = snapshot.Catalog
+		snapshots[i] = snapshot
 	}
 	type reply struct {
 		state grantstore.UploadState
@@ -114,7 +123,6 @@ func runIsolatedReservationOwner(t *testing.T) {
 		t.Fatal("neither request obtained the last space")
 	}
 	fmt.Println("Concurrent RESERVE: one PENDING and one CAPACITY.")
-	observer := bufio.NewReader(os.Stdin)
 	gate := putEndGate{observer: observer}
 	manifest := manifests[winner]
 	object := objects[winner].Bytes()
@@ -152,7 +160,7 @@ func runIsolatedReservationOwner(t *testing.T) {
 		}
 	}
 	stage(lan.UploadObject, lan.UploadObject, object)
-	stage(lan.UploadCatalog, lan.UploadObject|lan.UploadCatalog, catalogs[winner])
+	stage(lan.UploadCatalog, lan.UploadObject|lan.UploadCatalog, snapshots[winner].Catalog)
 	fmt.Println("Winning PUT retry: object and catalog uploaded in full under the original reservation.")
 
 	committed, err := lan.ConfirmUpload(t.Context(), endpoint, a.ProviderKey, uploader, manifest, expiry, ".")
@@ -172,4 +180,26 @@ func runIsolatedReservationOwner(t *testing.T) {
 		t.Fatalf("replayed FINALIZE: expected the same signed receipt, got state=%d err=%v", replay.Code, err)
 	}
 	fmt.Println("Winning FINALIZE retry: original signed receipt returned byte for byte.")
+
+	pkg := &storageformat.RecoveryPackage{
+		Catalog: snapshots[winner].CatalogContext, Generation: 1,
+		ProviderKey: a.ProviderKey, Endpoint: endpoint, RecoverySeed: randomTestKey(),
+	}
+	grant, err := a.SignFirstReadGrant(testPublicKey(pkg.RecoverySeed), owner.AuthoritySeed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("owner.grant", grant, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if ack, err := lan.SubmitGrantUpdate(t.Context(), endpoint, a.ProviderKey, uploader, grant); err != nil || ack != sha256.Sum256(grant) {
+		t.Fatalf("provider did not acknowledge the winner's read grant: %v", err)
+	}
+	export, err := storageformat.SealRecoveryPackage(pkg, passphrase)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("snapshot.hsrp", export, 0600); err != nil {
+		t.Fatal(err)
+	}
 }
