@@ -1,4 +1,4 @@
-<!-- docs-pair: readiness; revision: 42 -->
+<!-- docs-pair: readiness; revision: 43 -->
 
 [English](../en/readiness.md) | [Español](readiness.md) | [Índice](README.md)
 
@@ -511,6 +511,23 @@ Solo una respuesta del proveedor autenticado demuestra que rechazó la lectura
 al cerrarse el acuerdo. En el primer paso, el fallo de conexión deja sin
 determinar el estado de la copia remota.
 [Reloj del proveedor y vencimiento](provider-persistence.md#qué-reloj-decide-el-vencimiento)
+
+### Dos reservas simultáneas para el último espacio (M1-06, D3)
+
+Ejecuta `bash scripts/test-recovery-processes.sh` en Linux. El equipo
+autorizado para subir envía dos solicitudes `RESERVE` simultáneas por
+conexiones autenticadas independientes. Los manifiestos solicitan el mismo
+espacio y usan identificadores de solicitud y localizadores distintos.
+La cuota de bytes del anfitrión alcanza para una sola de las dos solicitudes.
+El límite de cantidad de solicitudes admite ambas.
+
+Una sola solicitud debe recibir un `STATE` pendiente con la máscara de
+elementos preparados a cero. La otra debe recibir `CAPACITY`. Reinicia al
+proveedor con el mismo almacén y consulta ambos identificadores con `STATUS`.
+La ganadora debe conservar su vencimiento original y su máscara a cero. El
+identificador rechazado debe devolver el estado `00` (desconocido). Antes
+y después del reinicio, el proveedor debe registrar una sola reserva
+pendiente con la misma cantidad de bytes reservados.
 
 ### Reducir la cuota del proveedor con una reserva pendiente (D6)
 

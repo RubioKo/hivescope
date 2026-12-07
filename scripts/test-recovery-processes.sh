@@ -45,8 +45,8 @@ cleanup() {
 trap cleanup EXIT
 
 # Use fresh credentials even between cases, without adding host accounts.
-first_uid=$((200000000 + $$ * 13))
-for ((uid = first_uid; uid < first_uid + 13; ++uid)); do
+first_uid=$((200000000 + $$ * 15))
+for ((uid = first_uid; uid < first_uid + 15; ++uid)); do
   if (( uid == EUID )) || getent passwd "$uid" >/dev/null || getent group "$uid" >/dev/null; then
     echo "A trial credential is already assigned on this host." >&2
     exit 1
@@ -273,6 +273,34 @@ start_expiry_provider() {
   wait_for_line "$provider_pid" 'HiveScope recovery provider ready' "$log"
 }
 
+test_concurrent_reservations() {
+  local root=$1 owner_uid=$2 provider_uid=$3
+  local observer="$root/observer" owner_log="$root/observer/reserve-owner.log"
+  local first_log="$observer/provider.log" reopened_log="$observer/reopened.log" charge
+
+  mkfifo -m 0600 "$observer/restart.input"
+  start_provider last-space-provider "$provider_uid" "$root/provider" "$first_log"
+  role reservation-race-owner "$owner_uid" "$owner_uid" "$root/owner" \
+    <"$observer/restart.input" >"$owner_log" 2>&1 &
+  replacement_pid=$!
+  {
+    wait_for_line "$replacement_pid" 'Concurrent RESERVE: one PENDING and one CAPACITY.' "$owner_log"
+    finish_provider "$first_log"
+    start_provider last-space-reopened-provider "$provider_uid" "$root/provider" "$reopened_log" 3>&-
+    printf 'restarted\n' >&3
+  } 3>"$observer/restart.input"
+  if ! wait "$replacement_pid"; then
+    cat "$owner_log" >&2
+    return 1
+  fi
+  replacement_pid=
+  finish_provider "$reopened_log"
+  grep -Fx 'Concurrent RESERVE: one PENDING and one CAPACITY.' "$owner_log"
+  grep -Fx 'After restart: winner still PENDING and losing request UNKNOWN.' "$owner_log"
+  charge=$(grep -Ex 'Last-space reserved charge: [1-9][0-9]* bytes' "$first_log")
+  grep -Fx "$charge" "$reopened_log"
+}
+
 test_reduced_upload_quota() {
   local root=$1 owner_uid=$2 provider_uid=$3
   local observer="$root/observer" log phase charge
@@ -390,13 +418,17 @@ run_case() {
   mkdir -m 0700 "$observer" "$observer/owner" "$observer/provider"
   sudo -n install -d -m 0700 -o "$owner_uid" -g "$owner_uid" "$owner"
   sudo -n install -d -m 0700 -o "$provider_uid" -g "$provider_uid" "$provider"
-  head -c "$bytes" /dev/urandom >"$observer/reference.bin"
-  [[ "$(stat -c %s -- "$observer/reference.bin")" == "$bytes" ]]
-  { od -An -v -N32 -tx1 /dev/urandom | tr -d ' \n'; echo; } >"$observer/passphrase"
-
   role setup "$(id -u)" "$(id -g)" "$observer" </dev/null
   as_identity "$owner_uid" "$owner_uid" "$owner" sh -c 'cat >enrollment.json' <"$observer/owner/enrollment.json"
   as_identity "$provider_uid" "$provider_uid" "$provider" sh -c 'cat >enrollment.json' <"$observer/provider/enrollment.json"
+  if [[ "$name" == reservations ]]; then
+    test_concurrent_reservations "$root" "$owner_uid" "$provider_uid"
+    return
+  fi
+
+  head -c "$bytes" /dev/urandom >"$observer/reference.bin"
+  [[ "$(stat -c %s -- "$observer/reference.bin")" == "$bytes" ]]
+  { od -An -v -N32 -tx1 /dev/urandom | tr -d ' \n'; echo; } >"$observer/passphrase"
   as_identity "$owner_uid" "$owner_uid" "$owner" sh -c 'cat >source.bin' <"$observer/reference.bin"
 
   if [[ "$name" == multiblock ]]; then
@@ -569,6 +601,7 @@ run_case() {
   fi
 }
 
+run_case reservations 0 "$((first_uid + 13))"
 run_case empty 0 "$first_uid"
 run_case multiblock 4194305 "$((first_uid + 3))"
 run_case cli 4194305 "$((first_uid + 6))"
