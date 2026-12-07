@@ -273,6 +273,41 @@ start_expiry_provider() {
   wait_for_line "$provider_pid" 'HiveScope recovery provider ready' "$log"
 }
 
+test_reduced_upload_quota() {
+  local root=$1 owner_uid=$2 provider_uid=$3
+  local observer="$root/observer" log phase charge
+  local owner_log="$observer/quota-owner.log"
+  mkfifo -m 0600 "$observer/quota.input"
+  start_provider quota-staging-provider "$provider_uid" "$root/provider" "$observer/quota-staging.log"
+  role quota-owner "$owner_uid" "$owner_uid" "$root/owner" \
+    <"$observer/quota.input" >"$owner_log" 2>&1 &
+  replacement_pid=$!
+  {
+    cat "$observer/passphrase" >&3
+    wait_for_line "$replacement_pid" 'Quota trial: both items staged.' "$owner_log"
+    finish_provider "$observer/quota-staging.log"
+
+    for phase in reduced restored; do
+      log="$observer/quota-$phase.log"
+      start_provider "quota-$phase-provider" "$provider_uid" "$root/provider" "$log" 3>&-
+      printf '%s\n' "$phase" >&3
+      finish_provider "$log"
+    done
+  } 3>"$observer/quota.input"
+  if ! wait "$replacement_pid"; then
+    cat "$owner_log" >&2
+    return 1
+  fi
+  replacement_pid=
+  grep -Fx 'Quota trial: FINALIZE refused for capacity; reservation still pending.' "$owner_log"
+  grep -Fx 'Quota trial: original reservation committed; replay returned the same signed receipt.' "$owner_log"
+  charge=$(grep -Ex 'Quota trial charge: [1-9][0-9]* bytes' "$observer/quota-staging.log")
+  for phase in reduced restored; do
+    grep -Fxq "$charge" "$observer/quota-$phase.log"
+  done
+  echo "$charge"
+}
+
 test_agreement_expiry() {
   local root=$1 owner_uid=$2 provider_uid=$3 replacement_uid=$4
   local observer="$root/observer" replacement="$root/replacement" log="$root/observer/expiry-provider.log"
@@ -364,9 +399,13 @@ run_case() {
   as_identity "$provider_uid" "$provider_uid" "$provider" sh -c 'cat >enrollment.json' <"$observer/provider/enrollment.json"
   as_identity "$owner_uid" "$owner_uid" "$owner" sh -c 'cat >source.bin' <"$observer/reference.bin"
 
-  start_provider provider "$provider_uid" "$provider" "$observer/upload.log"
-  role owner "$owner_uid" "$owner_uid" "$owner" <"$observer/passphrase"
-  finish_provider "$observer/upload.log"
+  if [[ "$name" == multiblock ]]; then
+    test_reduced_upload_quota "$root" "$owner_uid" "$provider_uid"
+  else
+    start_provider provider "$provider_uid" "$provider" "$observer/upload.log"
+    role owner "$owner_uid" "$owner_uid" "$owner" <"$observer/passphrase"
+    finish_provider "$observer/upload.log"
+  fi
 
   # Both original processes have exited. Hand off only the encrypted export
   # to a fresh profile, reading and writing as the owning roles throughout.

@@ -5,6 +5,7 @@
 package conformance
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/ed25519"
@@ -102,8 +103,11 @@ func readIsolatedEnrollment(t *testing.T, role any) {
 	}
 }
 
-func runIsolatedOwner(t *testing.T, passphrase string) {
+func runIsolatedOwner(t *testing.T, role string) {
 	t.Helper()
+	input := bufio.NewReader(os.Stdin)
+	passphrase := isolatedPassphrase(t, input)
+	defer clear(passphrase)
 	var owner ownerEnrollment
 	readIsolatedEnrollment(t, &owner)
 	source, err := os.ReadFile("source.bin")
@@ -157,19 +161,52 @@ func runIsolatedOwner(t *testing.T, passphrase string) {
 	stage(lan.UploadObject, lan.UploadObject, object)
 	stage(lan.UploadCatalog, lan.UploadObject|lan.UploadCatalog, catalog)
 	expiry := a.Expiry.Unix()
+	digest := sha256.Sum256(manifest[:])
+	receiptPath := fmt.Sprintf("%x.receipt", digest)
+	if role == "quota-owner" {
+		fmt.Println("Quota trial: both items staged.")
+		if err := readObserverSignal(input, "reduced\n"); err != nil {
+			t.Fatal(err)
+		}
+		state, err := lan.ConfirmUpload(ctx, endpoint, a.ProviderKey, uploader, manifest, expiry, ".")
+		if !errors.Is(err, grantstore.ErrUploadCapacity) || state != (grantstore.UploadState{}) {
+			t.Fatalf("FINALIZE with the reduced quota: expected CAPACITY and no receipt, got state=%d err=%v", state.Code, err)
+		}
+		if _, err := os.Lstat(receiptPath); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("expected no receipt on the owner after CAPACITY: %v", err)
+		}
+		want := grantstore.UploadState{Code: 1, Mask: lan.UploadObject | lan.UploadCatalog, Deadline: pending.Deadline}
+		state, err = lan.UploadStatus(ctx, endpoint, a.ProviderKey, uploader, manifest, expiry)
+		if err != nil || state != want {
+			t.Fatalf("STATUS after CAPACITY: expected both staged items and the original deadline, got state=%d mask=%d deadline=%d err=%v", state.Code, state.Mask, state.Deadline, err)
+		}
+		fmt.Println("Quota trial: FINALIZE refused for capacity; reservation still pending.")
+		if err := readObserverSignal(input, "restored\n"); err != nil {
+			t.Fatal(err)
+		}
+	}
 	committed, err := lan.ConfirmUpload(ctx, endpoint, a.ProviderKey, uploader, manifest, expiry, ".")
 	if err != nil || committed.Code != 2 {
 		t.Fatalf("expected a confirmed upload: state=%d err=%v", committed.Code, err)
 	}
-	digest := sha256.Sum256(manifest[:])
 	if err := grantstore.VerifyUploadReceipt(committed.Receipt, a.ProviderKey, digest, expiry); err != nil {
 		t.Fatal(err)
 	}
-	requireFileBytes(t, fmt.Sprintf("%x.receipt", digest), committed.Receipt[:])
+	requireFileBytes(t, receiptPath, committed.Receipt[:])
+	if role == "quota-owner" {
+		// Receipts timestamp publication in whole seconds. Replay in a later
+		// second so a fresh signature over a new publication would differ.
+		time.Sleep(time.Until(time.Now().Truncate(time.Second).Add(time.Second)))
+		replay, err := lan.FinalizeUpload(ctx, endpoint, a.ProviderKey, uploader, manifest, expiry)
+		if err != nil || replay != committed {
+			t.Fatalf("replayed FINALIZE did not return the original receipt: state=%d err=%v", replay.Code, err)
+		}
+		fmt.Println("Quota trial: original reservation committed; replay returned the same signed receipt.")
+	}
 	salt := randomTestID()
 	var nonce [12]byte
 	rand.Read(nonce[:])
-	export := encodeRecoveryExample(t, pkg, passphrase, salt[:], nonce[:]).seal()
+	export := encodeRecoveryExample(t, pkg, string(passphrase), salt[:], nonce[:]).seal()
 	if err := os.WriteFile("snapshot.hsrp", export, 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -256,10 +293,27 @@ func runIsolatedProvider(t *testing.T, role string) {
 		HostBytes: 64 << 20, AgreementBytes: 64 << 20, RequesterBytes: 64 << 20,
 		FreeMargin: 1 << 20, MaxRequests: 1,
 	}
+	const (
+		empty = iota
+		reserved
+		published
+	)
+	before, after := published, published
 	open, exchanges := lan.OpenUploadProvider, 0
 	switch role {
 	case "provider":
+		before = empty
 		open, exchanges = lan.CreateUploadProvider, 5 // grant, reserve, two PUTs, finalize
+	case "quota-staging-provider":
+		before, after = empty, reserved
+		open, exchanges = lan.CreateUploadProvider, 4 // grant, reserve and two PUTs
+	case "quota-reduced-provider":
+		before, after = reserved, reserved
+		limits.HostBytes = 1 << 20
+		exchanges = 2 // rejected finalize, then status
+	case "quota-restored-provider":
+		before = reserved
+		exchanges = 2 // finalize and identical replay
 	case "reopened-provider":
 		exchanges = 4 // catalog for the later proof, normal recovery (two reads), revocation
 	case "revoked-provider":
@@ -278,19 +332,25 @@ func runIsolatedProvider(t *testing.T, role string) {
 			t.Error(err)
 		}
 	})
-	checkStore := func(committed bool) {
+	checkStore := func(want int) uint64 {
 		t.Helper()
 		rows, charged, err := provider.UploadUsage()
 		if err != nil {
 			t.Fatal(err)
 		}
-		reserved, stored, err := provider.UploadAccounting()
-		if err != nil || reserved != 0 || charged != stored ||
-			(committed && (rows != 1 || stored == 0)) || (!committed && (rows != 0 || stored != 0)) {
-			t.Fatalf("provider accounting: rows=%d charged=%d reserved=%d stored=%d err=%v", rows, charged, reserved, stored, err)
+		held, stored, err := provider.UploadAccounting()
+		if err != nil ||
+			(want == empty && (rows != 0 || charged != 0 || held != 0 || stored != 0)) ||
+			(want == reserved && (rows != 1 || charged == 0 || held != charged || stored != 0)) ||
+			(want == published && (rows != 1 || charged == 0 || held != 0 || stored != charged)) {
+			t.Fatalf("provider accounting: rows=%d charged=%d reserved=%d stored=%d err=%v", rows, charged, held, stored, err)
 		}
+		return charged
 	}
-	checkStore(role != "provider")
+	initialCharge := checkStore(before)
+	if role == "quota-reduced-provider" && initialCharge <= limits.HostBytes {
+		t.Fatalf("reserved charge %d must exceed the reduced host quota %d", initialCharge, limits.HostBytes)
+	}
 	host := testPeerIdentity(t, enrollment.ProviderSeed)
 	listener, err := net.ListenTCP("tcp4", net.TCPAddrFromAddrPort(netip.MustParseAddrPort(isolatedRecoveryAddress)))
 	if err != nil {
@@ -317,5 +377,11 @@ func runIsolatedProvider(t *testing.T, role string) {
 			t.Fatalf("serve connection %d of %d: %v", i+1, exchanges, err)
 		}
 	}
-	checkStore(true)
+	charge := checkStore(after)
+	if before == reserved || after == reserved {
+		if before == reserved && initialCharge != charge {
+			t.Fatalf("the same reservation changed charge from %d to %d bytes", initialCharge, charge)
+		}
+		fmt.Printf("Quota trial charge: %d bytes\n", charge)
+	}
 }
