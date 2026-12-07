@@ -1,4 +1,4 @@
-<!-- docs-pair: readiness; revision: 43 -->
+<!-- docs-pair: readiness; revision: 44 -->
 
 [English](../en/readiness.md) | [Español](readiness.md) | [Índice](README.md)
 
@@ -522,12 +522,22 @@ La cuota de bytes del anfitrión alcanza para una sola de las dos solicitudes.
 El límite de cantidad de solicitudes admite ambas.
 
 Una sola solicitud debe recibir un `STATE` pendiente con la máscara de
-elementos preparados a cero. La otra debe recibir `CAPACITY`. Reinicia al
-proveedor con el mismo almacén y consulta ambos identificadores con `STATUS`.
-La ganadora debe conservar su vencimiento original y su máscara a cero. El
-identificador rechazado debe devolver el estado `00` (desconocido). Antes
-y después del reinicio, el proveedor debe registrar una sola reserva
-pendiente con la misma cantidad de bytes reservados.
+elementos preparados a cero. La otra debe recibir `CAPACITY`. El equipo
+inicia un `PUT` con la reserva ganadora y espera el `READY` del proveedor
+autenticado antes de enviar el objeto de 32 MiB. Retiene `END` mientras
+el ensayo comprueba que los 32 MiB están en el archivo privado sin nombre
+del proveedor, en su volumen ext4 de 96 MiB. Otro archivo consume el espacio
+restante hasta que el sistema devuelve `ENOSPC` al intentar asignar más.
+Entonces el equipo envía `END`. El proveedor debe responder `CAPACITY`
+sin emitir recibo.
+
+Reinicia al proveedor con el mismo almacén y consulta ambos identificadores
+con `STATUS`. La ganadora debe conservar su vencimiento original y su máscara
+a cero. El identificador rechazado debe devolver el estado `00` (desconocido).
+Un `FINALIZE` de la reserva ganadora debe seguir devolviendo el estado
+pendiente sin recibo. Antes del `PUT` fallido y después del reinicio, el
+proveedor debe registrar una sola reserva con la misma cantidad de bytes
+reservados y cero bytes contabilizados como almacenados.
 
 ### Reducir la cuota del proveedor con una reserva pendiente (D6)
 

@@ -273,20 +273,52 @@ start_expiry_provider() {
   wait_for_line "$provider_pid" 'HiveScope recovery provider ready' "$log"
 }
 
+start_reservation_provider() {
+  local name=$1 root=$2 uid=$3 log=$4
+  : >"$log"
+  # Each process mounts the same bounded image in its own private namespace.
+  # The binary and observer logs stay outside the filesystem we fill.
+  sudo -n ip netns exec "$provider_namespace" unshare --mount --propagation private \
+    bash -euo pipefail -c '
+      root=$1 uid=$2 role=$3 binary=$4
+      volume="$root/provider-volume"
+      mount -t ext4 -o loop,nodev,nosuid,noexec,nodelalloc "$root/observer/provider.ext4" "$volume"
+      profile="$volume/profile"
+      if [[ "$role" == last-space-provider ]]; then
+        install -d -m 0700 -o "$uid" -g "$uid" "$profile"
+        install -m 0600 -o "$uid" -g "$uid" "$root/observer/provider/enrollment.json" "$profile/enrollment.json"
+      fi
+      cd "$profile"
+      umask 077
+      exec setpriv --reuid="$uid" --regid="$uid" --clear-groups --no-new-privs \
+        env -i PATH=/usr/bin:/bin HOME="$profile" TMPDIR="$profile" HIVESCOPE_RECOVERY_ROLE="$role" \
+        "$binary" -test.run "^TestIsolatedRecoveryRole$" -test.v -test.timeout 40s
+    ' reservation-provider "$root" "$uid" "$name" "$work/conformance.test" </dev/null >"$log" 2>&1 &
+  provider_pid=$!
+  wait_for_line "$provider_pid" 'HiveScope recovery provider ready' "$log"
+}
+
 test_concurrent_reservations() {
   local root=$1 owner_uid=$2 provider_uid=$3
   local observer="$root/observer" owner_log="$root/observer/reserve-owner.log"
   local first_log="$observer/provider.log" reopened_log="$observer/reopened.log" charge
 
+  mkdir -m 0700 "$root/provider-volume"
+  fallocate -l 96M -- "$observer/provider.ext4"
+  mkfs.ext4 -q -F -b 4096 -m 0 "$observer/provider.ext4"
   mkfifo -m 0600 "$observer/restart.input"
-  start_provider last-space-provider "$provider_uid" "$root/provider" "$first_log"
+  start_reservation_provider last-space-provider "$root" "$provider_uid" "$first_log"
   role reservation-race-owner "$owner_uid" "$owner_uid" "$root/owner" \
     <"$observer/restart.input" >"$owner_log" 2>&1 &
   replacement_pid=$!
   {
     wait_for_line "$replacement_pid" 'Concurrent RESERVE: one PENDING and one CAPACITY.' "$owner_log"
+    wait_for_line "$replacement_pid" 'Winning PUT: all DATA sent; END held.' "$owner_log"
+    wait_for_line "$provider_pid" 'Winning PUT: provider volume full before END.' "$first_log"
+    printf 'volume-full\n' >&3
+    wait_for_line "$replacement_pid" 'Winning PUT: CAPACITY without a receipt.' "$owner_log"
     finish_provider "$first_log"
-    start_provider last-space-reopened-provider "$provider_uid" "$root/provider" "$reopened_log" 3>&-
+    start_reservation_provider last-space-reopened-provider "$root" "$provider_uid" "$reopened_log" 3>&-
     printf 'restarted\n' >&3
   } 3>"$observer/restart.input"
   if ! wait "$replacement_pid"; then
@@ -296,7 +328,11 @@ test_concurrent_reservations() {
   replacement_pid=
   finish_provider "$reopened_log"
   grep -Fx 'Concurrent RESERVE: one PENDING and one CAPACITY.' "$owner_log"
+  grep -Fx 'Winning PUT: provider wrote all DATA to its private slot.' "$first_log"
+  grep -Fx 'Winning PUT: provider volume full before END.' "$first_log"
+  grep -Fx 'Winning PUT: CAPACITY without a receipt.' "$owner_log"
   grep -Fx 'After restart: winner still PENDING and losing request UNKNOWN.' "$owner_log"
+  grep -Fx 'After restart: FINALIZE kept the winner pending without a receipt.' "$owner_log"
   charge=$(grep -Ex 'Last-space reserved charge: [1-9][0-9]* bytes' "$first_log")
   grep -Fx "$charge" "$reopened_log"
 }

@@ -1,4 +1,4 @@
-<!-- docs-pair: readiness; revision: 43 -->
+<!-- docs-pair: readiness; revision: 44 -->
 
 [English](readiness.md) | [Español](../es/readiness.md) | [Index](README.md)
 
@@ -482,11 +482,20 @@ The host's byte quota can cover either request individually and is too small
 for both together. The request-count limit allows both.
 
 Exactly one request must receive a pending `STATE` with an empty staged mask.
-The other must receive `CAPACITY`. Restart the provider with the same store
-and query both IDs using `STATUS`. The winner must retain its original
-deadline and empty mask, and the rejected ID must return state `00`
-(unknown). The provider must report exactly one pending reservation with
-the same reserved byte count before and after the restart.
+The other must receive `CAPACITY`. The winner starts a `PUT` and waits for
+`READY` from the authenticated provider before sending the 32 MiB object.
+The uploader holds back `END` while the trial checks that all 32 MiB are in
+the provider's private, unnamed file on its 96 MiB ext4 volume. A separate
+file then consumes the remaining space until allocation returns `ENOSPC`.
+Only then does the uploader send `END`. The provider must reply `CAPACITY`
+without a receipt.
+
+Restart the provider with the same store and query both IDs using `STATUS`.
+The winner must retain its original deadline and empty staged mask. The
+rejected ID must return state `00` (unknown). A `FINALIZE` on the winning
+reservation must still return a pending state without a receipt. The provider
+must report one reservation with the same reserved byte count before the
+failed `PUT` and after restart, and zero bytes charged as stored.
 
 ### Lower the provider's quota with a reservation pending (D6)
 
