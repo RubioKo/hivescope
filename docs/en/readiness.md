@@ -1,4 +1,4 @@
-<!-- docs-pair: readiness; revision: 42 -->
+<!-- docs-pair: readiness; revision: 43 -->
 
 [English](readiness.md) | [Español](../es/readiness.md) | [Index](README.md)
 
@@ -472,6 +472,21 @@ controls the agreement clock. Network operations use real time.
 Only a reply from the authenticated provider demonstrates refusal at closure.
 The connection failure in the first step leaves the remote copy's state unknown.
 [Provider clock and expiry](provider-persistence.md#which-clock-decides-expiry)
+
+### Race two reservations for the last space (M1-06, D3)
+
+Run `bash scripts/test-recovery-processes.sh` on Linux. The enrolled uploader
+sends two concurrent `RESERVE` requests over separate authenticated connections.
+The manifests request equal space and use distinct request IDs and locators.
+The host's byte quota can cover either request individually and is too small
+for both together. The request-count limit allows both.
+
+Exactly one request must receive a pending `STATE` with an empty staged mask.
+The other must receive `CAPACITY`. Restart the provider with the same store
+and query both IDs using `STATUS`. The winner must retain its original
+deadline and empty mask, and the rejected ID must return state `00`
+(unknown). The provider must report exactly one pending reservation with
+the same reserved byte count before and after the restart.
 
 ### Lower the provider's quota with a reservation pending (D6)
 

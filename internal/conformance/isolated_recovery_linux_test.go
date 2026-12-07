@@ -37,6 +37,10 @@ func TestIsolatedRecoveryRole(t *testing.T) {
 		provisionIsolatedPeers(t, "owner", "provider")
 	case "owner", "quota-owner":
 		runIsolatedOwner(t, role)
+	case "reservation-race-owner":
+		runIsolatedReservationOwner(t)
+	case "last-space-provider", "last-space-reopened-provider":
+		runLastSpaceProvider(t, role)
 	case "expiry-writer":
 		requireExpiredReservationDenied(t)
 	case "revoking-owner", "initialized-owner", "stale-grant-owner":
