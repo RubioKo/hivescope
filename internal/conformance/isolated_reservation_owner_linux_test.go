@@ -6,9 +6,12 @@ package conformance
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"net/netip"
 	"os"
 	"sync"
@@ -17,7 +20,24 @@ import (
 
 	"github.com/RubioKo/hivescope/internal/grantstore"
 	"github.com/RubioKo/hivescope/internal/lan"
+	"github.com/RubioKo/hivescope/internal/storageformat"
 )
+
+// PutUploadItem probes the source for EOF only after sending every DATA frame.
+// Hold that EOF (and therefore END) until the observer confirms a full volume.
+type putEndGate struct {
+	observer *bufio.Reader
+	released bool
+}
+
+func (g *putEndGate) Read([]byte) (int, error) {
+	fmt.Println("Winning PUT: all DATA sent; END held.")
+	if err := readObserverSignal(g.observer, "volume-full\n"); err != nil {
+		return 0, err
+	}
+	g.released = true
+	return 0, io.EOF
+}
 
 func runIsolatedReservationOwner(t *testing.T) {
 	t.Helper()
@@ -27,13 +47,23 @@ func runIsolatedReservationOwner(t *testing.T) {
 	uploader := testPeerIdentity(t, owner.UploaderSeed)
 	endpoint := netip.MustParseAddrPort(isolatedRecoveryAddress)
 	var manifests [2][276]byte
+	var objects [2]bytes.Buffer
+	// Eight authenticated blocks add sixteen bytes each, for exactly 32 MiB sealed.
+	plaintext := make([]byte, lastSpaceObjectBytes-16*(lastSpaceObjectBytes/fixtureBlockSize))
 	for i := range manifests {
-		// RESERVE sends only the manifest. Each request names its own pair of
-		// synthetic sealed items of the same size, under the same agreement.
+		objects[i].Grow(lastSpaceObjectBytes)
+		snapshot, err := storageformat.SealSnapshot(bytes.NewReader(plaintext), uint64(len(plaintext)), "race.bin",
+			&objects[i], a.FolderID, a.AgreementID, randomTestKey(), randomTestKey())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if snapshot.ObjectSize != lastSpaceObjectBytes || objects[i].Len() != lastSpaceObjectBytes || len(snapshot.Catalog) != 250 {
+			t.Fatal("expected a 32 MiB sealed object and a 250-byte catalog")
+		}
 		m, err := lan.NewUploadManifest(a.ProviderKey, testPublicKey(owner.UploaderSeed),
 			a.FolderID, a.AgreementID, randomTestID(),
-			lan.UploadItem{Locator: randomTestKey(), Digest: randomTestKey(), Size: lastSpaceObjectBytes},
-			lan.UploadItem{Locator: randomTestKey(), Digest: randomTestKey(), Size: 250})
+			lan.UploadItem{Locator: snapshot.ObjectLocator, Digest: snapshot.ObjectDigest, Size: snapshot.ObjectSize},
+			lan.UploadItem{Locator: snapshot.CatalogContext.CatalogLocator, Digest: sha256.Sum256(snapshot.Catalog), Size: uint64(len(snapshot.Catalog))})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -63,7 +93,7 @@ func runIsolatedReservationOwner(t *testing.T) {
 		return replies
 	}
 
-	accepted := 0
+	winner := -1
 	var want [2]grantstore.UploadState
 	for i, got := range exchange(lan.SubmitReservation) {
 		if errors.Is(got.err, grantstore.ErrUploadCapacity) && got.state == (grantstore.UploadState{}) {
@@ -72,14 +102,25 @@ func runIsolatedReservationOwner(t *testing.T) {
 		if got.err != nil || got.state.Deadline <= 0 || got.state != (grantstore.UploadState{Code: 1, Deadline: got.state.Deadline}) {
 			t.Fatalf("RESERVE %d: expected unstaged PENDING or CAPACITY, got state=%+v err=%v", i, got.state, got.err)
 		}
-		accepted++
+		if winner >= 0 {
+			t.Fatal("both requests obtained the last space")
+		}
+		winner = i
 		want[i] = got.state
 	}
-	if accepted != 1 {
-		t.Fatalf("expected one PENDING and one CAPACITY; %d reservations accepted", accepted)
+	if winner < 0 {
+		t.Fatal("neither request obtained the last space")
 	}
 	fmt.Println("Concurrent RESERVE: one PENDING and one CAPACITY.")
-	if err := readObserverSignal(bufio.NewReader(os.Stdin), "restarted\n"); err != nil {
+	observer := bufio.NewReader(os.Stdin)
+	gate := putEndGate{observer: observer}
+	got, err := lan.PutUploadItem(t.Context(), endpoint, a.ProviderKey, uploader, manifests[winner], lan.UploadObject,
+		io.MultiReader(&objects[winner], &gate))
+	if !gate.released || !errors.Is(err, grantstore.ErrUploadCapacity) || got != (grantstore.UploadState{}) {
+		t.Fatalf("winning PUT: END released=%t, state=%d mask=%d err=%v", gate.released, got.Code, got.Mask, err)
+	}
+	fmt.Println("Winning PUT: CAPACITY without a receipt.")
+	if err := readObserverSignal(observer, "restarted\n"); err != nil {
 		t.Fatal(err)
 	}
 	for i, got := range exchange(lan.ReservationStatus) {
@@ -88,4 +129,9 @@ func runIsolatedReservationOwner(t *testing.T) {
 		}
 	}
 	fmt.Println("After restart: winner still PENDING and losing request UNKNOWN.")
+	got, err = lan.FinalizeUpload(t.Context(), endpoint, a.ProviderKey, uploader, manifests[winner], a.Expiry.Unix())
+	if err != nil || got != want[winner] {
+		t.Fatalf("FINALIZE after full disk and restart: expected original pending state with no receipt, got state=%d mask=%d err=%v", got.Code, got.Mask, err)
+	}
+	fmt.Println("After restart: FINALIZE kept the winner pending without a receipt.")
 }
