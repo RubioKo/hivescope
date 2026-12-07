@@ -1,4 +1,4 @@
-<!-- docs-pair: readiness; revision: 44 -->
+<!-- docs-pair: readiness; revision: 45 -->
 
 [English](readiness.md) | [Español](../es/readiness.md) | [Index](README.md)
 
@@ -496,6 +496,16 @@ rejected ID must return state `00` (unknown). A `FINALIZE` on the winning
 reservation must still return a pending state without a receipt. The provider
 must report one reservation with the same reserved byte count before the
 failed `PUT` and after restart, and zero bytes charged as stored.
+
+Closing the file that filled the volume frees the space for the retry.
+Using the winning reservation and its original manifest, resend the same
+encrypted object from byte zero, then upload its catalog. The staged mask
+must advance to `02` after the object and `03` after the catalog. The full
+charge stays reserved until `FINALIZE`. Verify the signed receipt against
+the provider key and the original manifest, then repeat `FINALIZE`. Both
+replies must contain the same receipt byte for byte. After each reply, the
+provider must count the original charge once as stored, with zero bytes
+reserved.
 
 ### Lower the provider's quota with a reservation pending (D6)
 

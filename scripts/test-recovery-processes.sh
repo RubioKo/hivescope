@@ -333,8 +333,12 @@ test_concurrent_reservations() {
   grep -Fx 'Winning PUT: CAPACITY without a receipt.' "$owner_log"
   grep -Fx 'After restart: winner still PENDING and losing request UNKNOWN.' "$owner_log"
   grep -Fx 'After restart: FINALIZE kept the winner pending without a receipt.' "$owner_log"
+  grep -Fx 'After restart: released disk space covers the original reservation.' "$reopened_log"
+  grep -Fx 'Winning PUT retry: object and catalog uploaded in full under the original reservation.' "$owner_log"
+  grep -Fx 'Winning FINALIZE retry: original signed receipt returned byte for byte.' "$owner_log"
   charge=$(grep -Ex 'Last-space reserved charge: [1-9][0-9]* bytes' "$first_log")
   grep -Fx "$charge" "$reopened_log"
+  grep -Fx "After disk-full retry: one stored charge of ${charge#Last-space reserved charge: }; zero reserved." "$reopened_log"
 }
 
 test_reduced_upload_quota() {

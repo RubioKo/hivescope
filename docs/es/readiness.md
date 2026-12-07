@@ -1,4 +1,4 @@
-<!-- docs-pair: readiness; revision: 44 -->
+<!-- docs-pair: readiness; revision: 45 -->
 
 [English](../en/readiness.md) | [Español](readiness.md) | [Índice](README.md)
 
@@ -538,6 +538,17 @@ Un `FINALIZE` de la reserva ganadora debe seguir devolviendo el estado
 pendiente sin recibo. Antes del `PUT` fallido y después del reinicio, el
 proveedor debe registrar una sola reserva con la misma cantidad de bytes
 reservados y cero bytes contabilizados como almacenados.
+
+Al cerrar el archivo que llenó el volumen, se libera espacio para el
+reintento. Con la reserva ganadora y su manifiesto original, reenvía el
+mismo objeto cifrado desde el byte cero y sube después su catálogo. La
+máscara de elementos preparados debe pasar a `02` tras el objeto y a `03`
+tras el catálogo. Todo el espacio sigue reservado hasta `FINALIZE`.
+Verifica el recibo firmado con la clave del proveedor y el manifiesto
+original. Repite `FINALIZE` y compara los dos recibos byte por byte.
+Deben ser idénticos. Después de cada respuesta, el proveedor debe contar
+el cargo original una sola vez como espacio almacenado, con cero bytes
+reservados.
 
 ### Reducir la cuota del proveedor con una reserva pendiente (D6)
 

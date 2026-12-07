@@ -46,24 +46,29 @@ func runLastSpaceProvider(t *testing.T, role string) {
 			t.Error(err)
 		}
 	})
-	checkLedger := func(wantRows int) uint64 {
+	checkLedger := func(wantRows int, wantStored uint64) uint64 {
 		t.Helper()
 		rows, charge, err := provider.UploadUsage()
 		if err != nil {
 			t.Fatal(err)
 		}
 		reserved, stored, err := provider.UploadAccounting()
-		if err != nil || rows != wantRows || reserved != charge || stored != 0 ||
+		if err != nil || rows != wantRows || stored != wantStored || stored > charge || reserved != charge-stored ||
 			(wantRows == 0 && charge != 0) || (wantRows == 1 && (charge < lastSpaceObjectBytes || charge > limits.HostBytes)) {
 			t.Fatalf("reservation ledger: rows=%d charge=%d reserved=%d stored=%d err=%v", rows, charge, reserved, stored, err)
 		}
-		return reserved
+		return charge
 	}
 	var before uint64
 	if reopened {
-		before = checkLedger(1)
+		before = checkLedger(1, 0)
+		_, available := lastSpaceTestVolume(t)
+		if available < before {
+			t.Fatalf("reopened provider has %d bytes available for a reservation charged %d bytes", available, before)
+		}
+		fmt.Println("After restart: released disk space covers the original reservation.")
 	} else {
-		checkLedger(0)
+		checkLedger(0, 0)
 	}
 
 	host := testPeerIdentity(t, enrollment.ProviderSeed)
@@ -97,7 +102,7 @@ func runLastSpaceProvider(t *testing.T, role string) {
 		t.Fatal(err)
 	}
 	if !reopened {
-		before = checkLedger(1)
+		before = checkLedger(1, 0)
 	}
 	// The third exchange is the winner's PUT, or its FINALIZE after restart.
 	socket, err := listener.Accept()
@@ -118,7 +123,7 @@ func runLastSpaceProvider(t *testing.T, role string) {
 		}()
 		defer func() { stop(); <-done }()
 
-		volume := lastSpaceTestVolume(t)
+		volume, _ := lastSpaceTestVolume(t)
 		waitForWinningObject(t, putCtx, done, volume)
 		fillWinningPutVolume(t, volume)
 		fmt.Println("Winning PUT: provider volume full before END.")
@@ -127,16 +132,38 @@ func runLastSpaceProvider(t *testing.T, role string) {
 			t.Fatal(putErr)
 		}
 	}
-	after := checkLedger(1)
+	after := checkLedger(1, 0)
 	if after != before {
 		t.Fatalf("single reserved charge changed from %d to %d bytes", before, after)
 	}
 	fmt.Printf("Last-space reserved charge: %d bytes\n", after)
+	if !reopened {
+		return
+	}
+	for _, exchange := range []struct {
+		name       string
+		wantStored uint64
+	}{
+		{"object PUT", 0}, {"catalog PUT", 0},
+		{"FINALIZE", before}, {"repeated FINALIZE", before},
+	} {
+		socket, err := listener.Accept()
+		if err != nil {
+			t.Fatalf("accept %s: %v", exchange.name, err)
+		}
+		if err := provider.ServeRead(ctx, socket, host); err != nil {
+			t.Fatalf("serve %s: %v", exchange.name, err)
+		}
+		if charge := checkLedger(1, exchange.wantStored); charge != before {
+			t.Fatalf("after %s: charge changed from %d to %d bytes", exchange.name, before, charge)
+		}
+	}
+	fmt.Printf("After disk-full retry: one stored charge of %d bytes; zero reserved.\n", before)
 }
 
 // The observer mounts a bounded ext4 image and runs the provider one
 // directory below its mount point. Refuse to apply pressure anywhere else.
-func lastSpaceTestVolume(t *testing.T) uint64 {
+func lastSpaceTestVolume(t *testing.T) (device, availableBytes uint64) {
 	t.Helper()
 	var store, mount, outside unix.Stat_t
 	if err := unix.Stat("store", &store); err != nil {
@@ -156,7 +183,7 @@ func lastSpaceTestVolume(t *testing.T) uint64 {
 		fs.Frsize != 4096 || fs.Blocks == 0 || fs.Blocks > (96<<20)/4096 {
 		t.Fatal("expected the private ext4 provider volume of at most 96 MiB")
 	}
-	return store.Dev
+	return store.Dev, uint64(fs.Bavail) * uint64(fs.Frsize)
 }
 
 // The client holds back END. Observe the provider's real, unnamed staging
