@@ -1,4 +1,4 @@
-<!-- docs-pair: readiness; revision: 41 -->
+<!-- docs-pair: readiness; revision: 42 -->
 
 [English](readiness.md) | [Español](../es/readiness.md) | [Index](README.md)
 
@@ -472,6 +472,22 @@ controls the agreement clock. Network operations use real time.
 Only a reply from the authenticated provider demonstrates refusal at closure.
 The connection failure in the first step leaves the remote copy's state unknown.
 [Provider clock and expiry](provider-persistence.md#which-clock-decides-expiry)
+
+### Lower the provider's quota with a reservation pending (D6)
+
+Run `bash scripts/test-recovery-processes.sh` on Linux. In this virtual LAN
+trial the uploader stages an encrypted copy of a 4 MiB + 1 byte file and
+its catalog under one reservation. The provider reopens the same store with
+its physical quota lowered from 64 MiB to 1 MiB, below the space reserved.
+
+1. Send `FINALIZE`. The provider must return `CAPACITY` without a receipt.
+   `STATUS` must still show both items staged (mask `03`) under the original
+   deadline. The full charge must remain reserved.
+2. Restore the original quota before the reservation expires. Retry `FINALIZE`
+   for the same reservation without uploading either item again. The uploader
+   must verify the signed receipt and receive the same bytes on a further
+   retry. The provider must count the stored pair once and release the
+   reservation charge. [Provider persistence, case D6](provider-persistence.md)
 
 ## Reproduce the local results
 

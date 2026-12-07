@@ -1,4 +1,4 @@
-<!-- docs-pair: readiness; revision: 41 -->
+<!-- docs-pair: readiness; revision: 42 -->
 
 [English](../en/readiness.md) | [Español](readiness.md) | [Índice](README.md)
 
@@ -511,6 +511,23 @@ Solo una respuesta del proveedor autenticado demuestra que rechazó la lectura
 al cerrarse el acuerdo. En el primer paso, el fallo de conexión deja sin
 determinar el estado de la copia remota.
 [Reloj del proveedor y vencimiento](provider-persistence.md#qué-reloj-decide-el-vencimiento)
+
+### Reducir la cuota del proveedor con una reserva pendiente (D6)
+
+Ejecuta `bash scripts/test-recovery-processes.sh` en Linux. En este ensayo de
+LAN virtual, el equipo de origen sube la copia cifrada de un archivo de
+4 MiB + 1 byte y su catálogo bajo una misma reserva. El proveedor reabre el
+mismo almacén con una cuota física de 1 MiB en lugar de los 64 MiB iniciales.
+Ese límite queda por debajo del espacio reservado.
+
+1. Envía `FINALIZE`. El proveedor debe responder `CAPACITY` sin emitir un
+   recibo. `STATUS` debe seguir mostrando ambos elementos preparados (máscara
+   `03`) con el plazo original. Todo el espacio debe seguir reservado.
+2. Restablece la cuota original antes de que venza la reserva. Reintenta
+   `FINALIZE` con la misma reserva sin volver a subir los elementos. El equipo
+   de origen debe verificar el recibo firmado y recibir los mismos bytes en
+   otro reintento. El proveedor debe contabilizar una sola vez el espacio
+   almacenado y liberar el cargo de la reserva. [Persistencia del proveedor, caso D6](provider-persistence.md)
 
 ## Cómo reproducir los resultados locales
 
