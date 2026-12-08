@@ -46,7 +46,7 @@ func TestIsolatedRecoveryRole(t *testing.T) {
 	case "revoking-owner", "initialized-owner", "stale-grant-owner":
 		runIsolatedRevokingOwner(t, role)
 	case "provider", "reopened-provider", "revoked-provider", "disconnecting-provider",
-		"quota-staging-provider", "quota-reduced-provider", "quota-restored-provider":
+		"quota-staging-provider", "quota-reduced-provider", "quota-restored-provider", "last-space-recovery-provider":
 		runIsolatedProvider(t, role)
 	case "replacement", "expiry-reader":
 		runIsolatedReplacement(t, role)

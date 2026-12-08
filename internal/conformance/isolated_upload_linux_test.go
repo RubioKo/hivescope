@@ -314,6 +314,9 @@ func runIsolatedProvider(t *testing.T, role string) {
 	case "quota-restored-provider":
 		before = reserved
 		exchanges = 2 // finalize and identical replay
+	case "last-space-recovery-provider":
+		limits = lastSpaceLimits()
+		exchanges = 2 // catalog and object for the replacement's recovery
 	case "reopened-provider":
 		exchanges = 4 // catalog for the later proof, normal recovery (two reads), revocation
 	case "revoked-provider":
@@ -378,6 +381,12 @@ func runIsolatedProvider(t *testing.T, role string) {
 		}
 	}
 	charge := checkStore(after)
+	if role == "last-space-recovery-provider" {
+		if charge != initialCharge {
+			t.Fatalf("recovery changed the stored charge from %d to %d bytes", initialCharge, charge)
+		}
+		fmt.Printf("After second restart and recovery: one stored charge of %d bytes; zero reserved.\n", charge)
+	}
 	if before == reserved || after == reserved {
 		if before == reserved && initialCharge != charge {
 			t.Fatalf("the same reservation changed charge from %d to %d bytes", initialCharge, charge)

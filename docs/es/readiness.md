@@ -1,4 +1,4 @@
-<!-- docs-pair: readiness; revision: 45 -->
+<!-- docs-pair: readiness; revision: 46 -->
 
 [English](../en/readiness.md) | [Español](readiness.md) | [Índice](README.md)
 
@@ -549,6 +549,15 @@ original. Repite `FINALIZE` y compara los dos recibos byte por byte.
 Deben ser idénticos. Después de cada respuesta, el proveedor debe contar
 el cargo original una sola vez como espacio almacenado, con cero bytes
 reservados.
+
+Cuando el proveedor confirme el permiso de lectura firmado por el propietario,
+detén el proceso del propietario y reinicia al proveedor por segunda vez en el
+mismo volumen ext4. En un perfil nuevo del equipo de reemplazo, coloca solo el
+paquete de recuperación cifrado de la copia ganadora. Introduce la contraseña
+en `hivescope recover`, que debe leer el catálogo y el objeto por la LAN
+virtual. El observador compara el archivo recuperado byte por byte con su
+referencia privada de 33.554.304 bytes aleatorios. Tras las lecturas, el
+proveedor debe seguir registrando un solo cargo almacenado y cero bytes reservados.
 
 ### Reducir la cuota del proveedor con una reserva pendiente (D6)
 

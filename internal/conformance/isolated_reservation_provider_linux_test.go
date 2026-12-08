@@ -22,16 +22,20 @@ import (
 
 const lastSpaceObjectBytes = 32 << 20
 
+// Even without allocation overhead, two objects exceed the host's disk
+// offer. The other quotas and the request-count limit admit both.
+func lastSpaceLimits() grantstore.UploadLimits {
+	return grantstore.UploadLimits{
+		HostBytes: 60 << 20, AgreementBytes: 128 << 20, RequesterBytes: 128 << 20,
+		MaxRequests: 2,
+	}
+}
+
 func runLastSpaceProvider(t *testing.T, role string) {
 	t.Helper()
 	var enrollment providerEnrollment
 	readIsolatedEnrollment(t, &enrollment)
-	// Even without allocation overhead, two objects exceed the host's disk
-	// offer. The other quotas and the request-count limit admit both.
-	limits := grantstore.UploadLimits{
-		HostBytes: 60 << 20, AgreementBytes: 128 << 20, RequesterBytes: 128 << 20,
-		MaxRequests: 2,
-	}
+	limits := lastSpaceLimits()
 	reopened := role == "last-space-reopened-provider"
 	open := lan.CreateUploadProvider
 	if reopened {
@@ -145,7 +149,7 @@ func runLastSpaceProvider(t *testing.T, role string) {
 		wantStored uint64
 	}{
 		{"object PUT", 0}, {"catalog PUT", 0},
-		{"FINALIZE", before}, {"repeated FINALIZE", before},
+		{"FINALIZE", before}, {"repeated FINALIZE", before}, {"read grant", before},
 	} {
 		socket, err := listener.Accept()
 		if err != nil {
